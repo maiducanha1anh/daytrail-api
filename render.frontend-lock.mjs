@@ -1,4 +1,4 @@
 export default Object.freeze({
   repository: 'https://github.com/maiducanha1anh/daytrail-web.git',
-  commit: '14fc1b0c044c69f835998557c7aee4dfa131e9bd',
+  commit: '2ac222ced3b07cd668e485d289c23a55b55020b1',
 })

@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser'
 import { isAppRequest } from './auth/session.js'
 import { APP_ORIGIN } from './middleware/requestSecurity.js'
 import { createAuthRouter } from './routes/auth.js'
+import { createExportRouter } from './routes/export.js'
 import { createJournalRouter } from './routes/journals.js'
 import { createJourneyRouter } from './routes/journey.js'
 import { createTaskRouter } from './routes/tasks.js'
@@ -62,6 +63,7 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
   app.use('/api/moments', createMomentRouter(mediaOptions))
   app.use('/api/images', createImageRouter(mediaOptions))
   app.use('/api/profile', createProfileRouter(mediaOptions))
+  app.use('/api/export', createExportRouter({ frontendOrigin, storage: mediaStorage }))
   app.use('/api/journey', createJourneyRouter(frontendOrigin))
   app.use('/api/tasks', createTaskRouter({ frontendOrigin, mediaStorage }))
   app.use('/api/journals', createJournalRouter({ frontendOrigin, mediaStorage }))

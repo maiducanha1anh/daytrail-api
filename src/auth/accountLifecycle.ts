@@ -111,7 +111,7 @@ export async function resetPassword(input: { emailSender: EmailSender; newPasswo
       )
       if (!user) throw new AccountActionError('Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.', 'TOKEN_INVALID_OR_EXPIRED')
       await Session.deleteMany({ userId: user._id }, { session: databaseSession })
-      await AccountToken.deleteMany({ userId: user._id, purpose: 'password_reset' }, { session: databaseSession })
+      await AccountToken.deleteMany({ userId: user._id, purpose: { $in: ['data_export', 'password_reset'] } }, { session: databaseSession })
       userIdentity = { displayName: user.displayName, email: user.email }
     })
   } finally {
@@ -141,7 +141,7 @@ export async function changePassword(input: { currentPassword: string; emailSend
       )
       if (updated.modifiedCount !== 1) throw new AccountActionError('Mật khẩu đã thay đổi ở một yêu cầu khác. Hãy đăng nhập lại.', 'PASSWORD_CHANGED')
       await Session.deleteMany({ userId: currentUser._id }, { session: databaseSession })
-      await AccountToken.deleteMany({ userId: currentUser._id, purpose: 'password_reset' }, { session: databaseSession })
+      await AccountToken.deleteMany({ userId: currentUser._id, purpose: { $in: ['data_export', 'password_reset'] } }, { session: databaseSession })
     })
   } finally {
     await databaseSession.endSession()

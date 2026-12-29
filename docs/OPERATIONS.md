@@ -208,6 +208,26 @@ Dừng chuỗi cũng dùng transaction. Backend cập nhật `stoppedFromDate` v
 - Các request `POST /api/auth/*` phải là JSON và phải qua kiểm tra `Origin`. Client CLI không có `Origin` được phép; browser cross-site không có `Origin` bị chặn qua `Sec-Fetch-Site`.
 - Register và login có rate limit (giới hạn số request) theo `AUTH_RATE_LIMIT_WINDOW_MS` và `AUTH_RATE_LIMIT_MAX`.
 
+## Sao lưu về máy tính
+
+Task Scheduler (bộ hẹn giờ của Windows) chạy sao lưu lúc 21:00 mỗi ngày. Nếu lúc đó máy tắt, bản sao lưu chạy khi máy bật lại. Dữ liệu nằm trong `E:\daytrail-backup`; đặt `BACKUP_DIR` trong `.env` nếu muốn đổi nơi lưu.
+
+- `tinh-trang.txt`: kết quả lần chạy gần nhất.
+- `du-lieu`: dữ liệu dạng chữ, giữ mọi bản của 14 ngày gần nhất và bản đầu tiên của mỗi tháng trong 12 tháng.
+- `anh`: mỗi ảnh lưu một lần, chỉ xóa khi không còn bản sao lưu nào cần đến.
+
+Bản sao lưu có nội dung nhật ký, ảnh và mật khẩu đã băm (dạng không đọc ngược được), nên không chia sẻ thư mục này. Phiên đăng nhập và liên kết một lần không được sao lưu.
+
+Mở PowerShell tại thư mục `daytrail-api`:
+
+- Sao lưu ngay: `npm run backup`
+- Xem trước khi khôi phục, không thay đổi gì: `npm run backup -- --restore`
+- Khôi phục mục bị thiếu từ bản mới nhất: `npm run backup -- --restore --apply`
+- Chọn bản khác: thêm tên file trong `du-lieu` vào cuối lệnh.
+- Đặt lại lịch, ví dụ sau khi chuyển thư mục: `powershell -ExecutionPolicy Bypass -File scripts/schedule-backup.ps1`
+
+Khôi phục chỉ thêm mục đang thiếu, kể cả mục người dùng đã cố ý xóa, và không ghi đè mục đang có. Hãy đọc bản xem trước rồi mới dùng `--apply`.
+
 ## Xử lý lỗi
 
 | Dấu hiệu | Kiểm tra và cách xử lý |
