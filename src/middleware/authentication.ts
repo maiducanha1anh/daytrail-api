@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
-import { hashSessionToken, SESSION_COOKIE_NAME } from '../auth/session.js'
+import { hashSessionToken, requestSessionToken } from '../auth/session.js'
 import { Session } from '../models/Session.js'
 import { User } from '../models/User.js'
 
@@ -7,8 +7,8 @@ const UNAUTHORIZED_MESSAGE = 'Bạn chưa đăng nhập hoặc phiên đã hết
 
 export async function requireAuthentication(request: Request, response: Response, next: NextFunction) {
   try {
-    const token = request.cookies?.[SESSION_COOKIE_NAME]
-    if (typeof token !== 'string' || !token) {
+    const token = requestSessionToken(request)
+    if (!token) {
       response.status(401).json({ error: UNAUTHORIZED_MESSAGE })
       return
     }

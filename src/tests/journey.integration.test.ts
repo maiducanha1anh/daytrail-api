@@ -54,7 +54,7 @@ async function registerAndLogin(agent: ReturnType<typeof request.agent>, email: 
   return registration.body.user.id as string
 }
 
-async function createMedia(userId: string, ownerType: 'task' | 'journal', ownerKey: string, suffix: string, quotaSlot = 0) {
+async function createMedia(userId: string, ownerType: 'task' | 'journal' | 'moment', ownerKey: string, suffix: string, quotaSlot = 0) {
   return MediaAsset.create({
     byteSize: 100,
     caption: `Ảnh ${suffix}`,
@@ -249,6 +249,42 @@ describe('DayTrail memory album integration', { concurrency: 1 }, () => {
     assert.ok(days.body.pagination.total >= 10)
     assert.equal((await secondaryAgent.get(`/api/journey/phases/${phaseId}/days`)).status, 404)
     assert.equal((await secondaryAgent.patch(`/api/journey/phases/${phaseId}`).set('Origin', frontendOrigin).send({ summary: 'Không được sửa' })).status, 404)
+  })
+
+  test('moments join the album: photo-only days, covers, paging and privacy', async () => {
+    const photoOnly = await createMedia(primaryUserId, 'moment', '2024-05-10', 'moment-only')
+    const beside = await createMedia(primaryUserId, 'moment', '2024-05-12', 'moment-beside')
+    await createMedia(secondaryUserId, 'moment', '2024-05-11', 'moment-secondary')
+    const journal = await Journal.create({ content: 'Có cả nhật ký.', date: '2024-05-12', userId: primaryUserId, version: 1 })
+    const journalImage = await createMedia(primaryUserId, 'journal', '2024-05-12', 'moment-journal')
+
+    const month = (await primaryAgent.get('/api/journey/month/2024/5')).body
+    assert.equal(month.album.dayCount, 2)
+    assert.equal(month.album.imageCount, 3)
+    assert.equal(month.album.coverImage.id, photoOnly._id.toString())
+    assert.deepEqual(month.previewDays.map((day: { date: string }) => day.date), ['2024-05-10', '2024-05-12'])
+    assert.equal(month.previewDays[0].journalId, null)
+    assert.equal(month.previewDays[0].excerpt, null)
+    assert.deepEqual(month.previewDays[1].images.map((image: { id: string }) => image.id), [journalImage._id.toString(), beside._id.toString()])
+    assert.equal((await primaryAgent.get('/api/journey/year/2024')).body.months[4].dayCount, 2)
+
+    const first = (await primaryAgent.get('/api/journey/days?from=2024-05-01&to=2024-05-31&page=1&limit=1')).body
+    const second = (await primaryAgent.get('/api/journey/days?from=2024-05-01&to=2024-05-31&page=2&limit=1')).body
+    assert.equal(first.pagination.total, 2)
+    assert.deepEqual([first.days[0].date, second.days[0].date], ['2024-05-10', '2024-05-12'])
+
+    const day = (await primaryAgent.get('/api/journey/days/2024-05-10')).body.entry
+    assert.deepEqual([day.journalId, day.content, day.version, day.images.length], [null, '', null, 1])
+    assert.equal((await primaryAgent.get('/api/journey/days/2024-05-11')).body.entry, null)
+
+    const cover = await primaryAgent.put('/api/journey/albums/2024/5').set('Origin', frontendOrigin).send({ title: '', coverImageId: beside._id.toString() })
+    assert.equal(cover.status, 200)
+    assert.equal(cover.body.album.coverImage.id, beside._id.toString())
+    await MediaAsset.deleteOne({ _id: beside._id })
+    assert.equal((await primaryAgent.get('/api/journey/month/2024/5')).body.album.coverImage.id, photoOnly._id.toString())
+    await JourneyAlbum.deleteMany({ userId: primaryUserId, year: 2024, month: 5 })
+    await MediaAsset.deleteMany({ _id: { $in: [photoOnly._id, journalImage._id] } })
+    await Journal.deleteOne({ _id: journal._id })
   })
 
   test('cover picker is journal-only, paginated and owner scoped', async () => {

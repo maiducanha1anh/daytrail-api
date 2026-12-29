@@ -1,11 +1,13 @@
 import cors from 'cors'
 import express from 'express'
 import cookieParser from 'cookie-parser'
+import { isAppRequest } from './auth/session.js'
+import { APP_ORIGIN } from './middleware/requestSecurity.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createJournalRouter } from './routes/journals.js'
 import { createJourneyRouter } from './routes/journey.js'
 import { createTaskRouter } from './routes/tasks.js'
-import { createImageRouter, createJournalMediaRouter, createTaskMediaRouter } from './routes/media.js'
+import { createImageRouter, createJournalMediaRouter, createMomentRouter, createTaskMediaRouter } from './routes/media.js'
 import { createProfileRouter } from './routes/profile.js'
 import type { MediaStorage } from './media/storage.js'
 import { isDatabaseUnavailableError, safeDatabaseFailureCode } from './database/mongoose.js'
@@ -32,10 +34,12 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
   const app = express()
   if (trustProxy) app.set('trust proxy', trustProxy)
   app.disable('x-powered-by')
-  app.use(cors({
+  const allowFrontend = cors({
     credentials: true,
     origin: (origin, callback) => callback(null, !origin || origin === frontendOrigin),
-  }))
+  })
+  const allowApp = cors({ credentials: false, maxAge: 600, origin: APP_ORIGIN })
+  app.use((request, response, next) => (isAppRequest(request) ? allowApp : allowFrontend)(request, response, next))
   app.use(cookieParser())
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', service: 'daytrail-api' }))
   app.get('/api/ready', async (_request, response) => {
@@ -55,6 +59,7 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
   const mediaOptions = { frontendOrigin, keyPrefix: mediaKeyPrefix, storage: mediaStorage, uploadConcurrency: mediaUploadConcurrency }
   app.use('/api/tasks', createTaskMediaRouter(mediaOptions))
   app.use('/api/journals', createJournalMediaRouter(mediaOptions))
+  app.use('/api/moments', createMomentRouter(mediaOptions))
   app.use('/api/images', createImageRouter(mediaOptions))
   app.use('/api/profile', createProfileRouter(mediaOptions))
   app.use('/api/journey', createJourneyRouter(frontendOrigin))

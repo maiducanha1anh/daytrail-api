@@ -13,9 +13,9 @@ import {
   MediaUploadBusyError,
 } from '../media/errors.js'
 import { MEDIA_MAX_FILE_BYTES } from '../media/image.js'
-import { deleteMedia, listMedia, readMedia, updateMediaCaption, uploadMedia } from '../media/service.js'
+import { chooseDayCover, deleteMedia, listMedia, listMomentDays, listMonthCovers, readMedia, readMomentDay, updateMediaCaption, uploadMedia } from '../media/service.js'
 import type { MediaStorage } from '../media/storage.js'
-import { clientUploadId, mediaCaption, mediaId, multipartJournalVersion, validateDeleteMedia, validateUpdateCaption } from '../media/validation.js'
+import { clientUploadId, mediaCaption, mediaId, momentDayLimit, momentMonth, multipartJournalVersion, validateDayCover, validateDeleteMedia, validateUpdateCaption } from '../media/validation.js'
 import { validateTaskId, TaskNotFoundError } from '../tasks/service.js'
 import { TaskInputError } from '../tasks/validation.js'
 
@@ -200,6 +200,49 @@ export function createJournalMediaRouter(options: MediaRouterOptions) {
         image: result.image,
         journalVersion: result.journalVersion,
       })
+    }),
+  )
+  router.use(mediaErrorHandler)
+  return router
+}
+
+export function createMomentRouter(options: MediaRouterOptions) {
+  const router = express.Router()
+  const uploadGuard = createUploadConcurrencyGuard(options.uploadConcurrency)
+  router.use(requireAuthentication)
+  router.get('/', asyncHandler(async (request, response) => {
+    configuredStorage(options)
+    const before = request.query.before === undefined ? undefined : journalDate(request.query.before)
+    response.json(await listMomentDays(authenticatedUserId(request), momentDayLimit(request.query.limit), before))
+  }))
+  router.get('/covers', asyncHandler(async (request, response) => {
+    configuredStorage(options)
+    response.json({ covers: await listMonthCovers(authenticatedUserId(request), momentMonth(request.query.month)) })
+  }))
+  router.get('/:date/images', asyncHandler(async (request, response) => {
+    configuredStorage(options)
+    response.json(await readMomentDay(authenticatedUserId(request), journalDate(request.params.date)))
+  }))
+  router.put('/:date/cover', requireAllowedOrigin(options.frontendOrigin), requireJson, express.json({ limit: '16kb' }), asyncHandler(async (request, response) => {
+    configuredStorage(options)
+    response.json(await chooseDayCover(authenticatedUserId(request), journalDate(request.params.date), validateDayCover(request.body)))
+  }))
+  router.post(
+    '/:date/images',
+    requireAllowedOrigin(options.frontendOrigin),
+    requireMultipart,
+    uploadGuard,
+    parseSingleImage,
+    asyncHandler(async (request, response) => {
+      const { keyPrefix, storage } = configuredStorage(options)
+      const result = await uploadMedia(storage, {
+        ...uploadFields(request),
+        keyPrefix,
+        ownerKey: journalDate(request.params.date),
+        ownerType: 'moment',
+        userId: authenticatedUserId(request),
+      })
+      response.status(result.created ? 201 : 200).json({ image: result.image })
     }),
   )
   router.use(mediaErrorHandler)

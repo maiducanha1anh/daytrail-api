@@ -1,6 +1,6 @@
 import mongoose, { type HydratedDocument, type Model, type Types } from 'mongoose'
 
-export const MEDIA_OWNER_TYPES = ['task', 'journal'] as const
+export const MEDIA_OWNER_TYPES = ['task', 'journal', 'moment'] as const
 export const MEDIA_STATUSES = ['uploading', 'ready', 'deleting', 'cleanup_failed'] as const
 export type MediaOwnerType = typeof MEDIA_OWNER_TYPES[number]
 export type MediaStatus = typeof MEDIA_STATUSES[number]
@@ -11,6 +11,8 @@ export type MediaAssetRecord = {
   cleanupAttempts: number
   cleanupReason: string | null
   clientUploadId: string
+  /** Moments only: the most recently chosen photo represents its day in the calendar. */
+  coverChosenAt: Date | null
   createdAt: Date
   fullHeight: number
   fullWidth: number
@@ -36,7 +38,7 @@ const mediaAssetSchema = new mongoose.Schema<MediaAssetRecord>({
   userId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
   ownerType: { type: String, enum: MEDIA_OWNER_TYPES, required: true },
   ownerKey: { type: String, required: true },
-  quotaSlot: { type: Number, required: true, min: 0, max: 11 },
+  quotaSlot: { type: Number, required: true, min: 0, max: 23 },
   clientUploadId: { type: String, required: true },
   payloadHash: { type: String, required: true },
   objectKeyFull: { type: String, required: true },
@@ -49,6 +51,7 @@ const mediaAssetSchema = new mongoose.Schema<MediaAssetRecord>({
   thumbnailWidth: { type: Number, required: true, min: 1 },
   thumbnailHeight: { type: Number, required: true, min: 1 },
   caption: { type: String, default: '', maxlength: 500 },
+  coverChosenAt: { type: Date, default: null },
   version: { type: Number, default: 1, required: true, min: 1 },
   status: { type: String, enum: MEDIA_STATUSES, default: 'uploading', required: true },
   cleanupReason: { type: String, default: null },

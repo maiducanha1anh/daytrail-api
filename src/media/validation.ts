@@ -1,7 +1,10 @@
 import { MediaInputError } from './errors.js'
 
 export const MEDIA_MAX_IMAGES_PER_OWNER = 12
+export const MEDIA_MAX_MOMENTS_PER_DAY = 24
 export const MEDIA_CAPTION_MAX_LENGTH = 500
+export const MOMENT_DAYS_DEFAULT = 14
+export const MOMENT_DAYS_MAX = 31
 
 function integer(value: unknown, field: string) {
   if (!Number.isSafeInteger(value) || (value as number) < 1) throw new MediaInputError(`${field} phải là số nguyên dương.`)
@@ -25,6 +28,24 @@ export function mediaCaption(value: unknown) {
   if (typeof value !== 'string') throw new MediaInputError('caption phải là chuỗi.')
   if (value.length > MEDIA_CAPTION_MAX_LENGTH) throw new MediaInputError(`caption không được vượt quá ${MEDIA_CAPTION_MAX_LENGTH} ký tự.`)
   return value
+}
+
+export function momentDayLimit(value: unknown) {
+  if (value === undefined) return MOMENT_DAYS_DEFAULT
+  const limit = typeof value === 'string' && /^\d{1,2}$/.test(value) ? Number(value) : 0
+  if (limit < 1 || limit > MOMENT_DAYS_MAX) throw new MediaInputError(`limit phải từ 1 đến ${MOMENT_DAYS_MAX}.`)
+  return limit
+}
+
+export function momentMonth(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new MediaInputError('month phải có dạng YYYY-MM.')
+  return value
+}
+
+export function validateDayCover(value: unknown) {
+  const body = record(value)
+  rejectUnknownFields(body, ['imageId'])
+  return mediaId(body.imageId)
 }
 
 export function multipartJournalVersion(value: unknown) {

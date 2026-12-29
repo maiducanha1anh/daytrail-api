@@ -13,7 +13,7 @@ import {
 } from './errors.js'
 import { mediaPayloadHash, processImage, type ProcessedImage } from './image.js'
 import { MediaStorageOperationError, type MediaStorage } from './storage.js'
-import { MEDIA_MAX_IMAGES_PER_OWNER, type DeleteMediaInput, type UpdateCaptionInput } from './validation.js'
+import { MEDIA_MAX_IMAGES_PER_OWNER, MEDIA_MAX_MOMENTS_PER_DAY, type DeleteMediaInput, type UpdateCaptionInput } from './validation.js'
 
 const ACTIVE_STATUSES = ['uploading', 'ready'] as const
 const CLEANUP_STATUSES = ['deleting', 'cleanup_failed'] as const
@@ -34,6 +34,10 @@ type UploadMediaInput = {
 type CleanupResult = {
   cleaned: number
   failed: number
+}
+
+function imageLimit(ownerType: MediaOwnerType) {
+  return ownerType === 'moment' ? MEDIA_MAX_MOMENTS_PER_DAY : MEDIA_MAX_IMAGES_PER_OWNER
 }
 
 function ownerId(userId: string) {
@@ -79,6 +83,11 @@ async function verifyOwner(
   ownerKey: string,
   journalVersion: number | null | undefined,
 ) {
+  // A moment belongs to the user and a calendar day only; there is no parent record to check.
+  if (ownerType === 'moment') {
+    if (journalVersion !== undefined) throw new MediaInputError('Không gửi version nhật ký cho khoảnh khắc.')
+    return
+  }
   if (ownerType === 'task') {
     if (journalVersion !== undefined) throw new MediaInputError('Không gửi version nhật ký cho ảnh công việc.')
     if (!await Task.exists({ _id: ownerKey, userId }).session(session)) throw new MediaNotFoundError('Không tìm thấy công việc.')
@@ -100,7 +109,8 @@ async function verifyOwner(
 
 async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage, payloadHash: string) {
   const userId = ownerId(input.userId)
-  for (let attempt = 0; attempt < MEDIA_MAX_IMAGES_PER_OWNER + 1; attempt += 1) {
+  const maximum = imageLimit(input.ownerType)
+  for (let attempt = 0; attempt < maximum + 1; attempt += 1) {
     const session = await mongoose.startSession()
     try {
       const result = await session.withTransaction(async () => {
@@ -123,9 +133,13 @@ async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage,
           .select('quotaSlot')
           .session(session)
         const occupied = new Set(used.map((item) => item.quotaSlot))
-        const quotaSlot = Array.from({ length: MEDIA_MAX_IMAGES_PER_OWNER }, (_value, index) => index)
+        const quotaSlot = Array.from({ length: maximum }, (_value, index) => index)
           .find((slot) => !occupied.has(slot))
-        if (quotaSlot === undefined) throw new MediaConflictError(`Mỗi công việc hoặc nhật ký chỉ được tối đa ${MEDIA_MAX_IMAGES_PER_OWNER} ảnh.`)
+        if (quotaSlot === undefined) {
+          throw new MediaConflictError(input.ownerType === 'moment'
+            ? `Mỗi ngày chỉ lưu được tối đa ${maximum} khoảnh khắc.`
+            : `Mỗi công việc hoặc nhật ký chỉ được tối đa ${maximum} ảnh.`)
+        }
         const mediaId = new Types.ObjectId()
         const objectBase = `${input.keyPrefix}/${mediaId.toString()}`
         const [media] = await MediaAsset.create([{
@@ -154,7 +168,7 @@ async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage,
       if (!result) throw new Error('Media upload reservation transaction returned no result')
       return result
     } catch (error: unknown) {
-      if (isDuplicateKeyError(error) && attempt < MEDIA_MAX_IMAGES_PER_OWNER) continue
+      if (isDuplicateKeyError(error) && attempt < maximum) continue
       throw error
     } finally {
       await session.endSession()
@@ -173,7 +187,7 @@ async function activateUpload(mediaId: Types.ObjectId, input: UploadMediaInput) 
       let journalVersion: number | undefined
       if (input.ownerType === 'task') {
         if (!await Task.exists({ _id: input.ownerKey, userId }).session(session)) throw new MediaNotFoundError('Không tìm thấy công việc.')
-      } else if (input.journalVersion === null) {
+      } else if (input.ownerType === 'journal' && input.journalVersion === null) {
         try {
           const [journal] = await Journal.create([{
             content: '',
@@ -187,7 +201,7 @@ async function activateUpload(mediaId: Types.ObjectId, input: UploadMediaInput) 
           if (isDuplicateKeyError(error)) throw new MediaConflictError('Nhật ký ngày này đã thay đổi. Hãy tải lại trước khi thêm ảnh.')
           throw error
         }
-      } else {
+      } else if (input.ownerType === 'journal') {
         const journal = await Journal.findOneAndUpdate(
           { userId, date: input.ownerKey, version: input.journalVersion },
           { $inc: { version: 1 } },
@@ -330,7 +344,7 @@ export async function uploadMedia(storage: MediaStorage, input: UploadMediaInput
 async function ensureCurrentOwner(media: MediaAssetDocument) {
   if (media.ownerType === 'task') {
     if (!await Task.exists({ _id: media.ownerKey, userId: media.userId })) throw new MediaNotFoundError('Không tìm thấy ảnh.')
-  } else if (!await Journal.exists({ date: media.ownerKey, userId: media.userId })) {
+  } else if (media.ownerType === 'journal' && !await Journal.exists({ date: media.ownerKey, userId: media.userId })) {
     throw new MediaNotFoundError('Không tìm thấy ảnh.')
   }
 }
@@ -343,6 +357,64 @@ export async function listMedia(userId: string, ownerType: MediaOwnerType, owner
   const journal = ownerType === 'journal' ? await Journal.findOne({ date: ownerKey, userId: userIdValue }) : null
   const images = await MediaAsset.find({ userId: userIdValue, ownerType, ownerKey, status: 'ready' }).sort({ createdAt: 1, _id: 1 })
   return { images: images.map(publicMedia), journalVersion: ownerType === 'journal' ? journal?.version ?? null : undefined }
+}
+
+/** The photo chosen last represents the day; without a choice it is the first photo taken. */
+function dayCover(images: MediaAssetDocument[]) {
+  return images.reduce<MediaAssetDocument | undefined>((cover, image) => (
+    !cover || (image.coverChosenAt?.getTime() ?? 0) > (cover.coverChosenAt?.getTime() ?? 0) ? image : cover
+  ), undefined)
+}
+
+function momentDay(date: string, images: MediaAssetDocument[]) {
+  return { coverImageId: dayCover(images)?._id.toString() ?? null, date, images: images.map(publicMedia) }
+}
+
+export async function readMomentDay(userId: string, date: string) {
+  const images = await MediaAsset.find({ userId: ownerId(userId), ownerType: 'moment', ownerKey: date, status: 'ready' }).sort({ createdAt: 1, _id: 1 })
+  return momentDay(date, images)
+}
+
+export async function listMonthCovers(userId: string, month: string) {
+  const images = await MediaAsset.find({
+    ownerKey: { $gte: `${month}-01`, $lte: `${month}-31` },
+    ownerType: 'moment',
+    status: 'ready',
+    userId: ownerId(userId),
+  }).sort({ ownerKey: 1, createdAt: 1, _id: 1 })
+  return [...new Set(images.map((image) => image.ownerKey))].map((date) => {
+    const dayImages = images.filter((image) => image.ownerKey === date)
+    return { date, image: publicMedia(dayCover(dayImages) as MediaAssetDocument), imageCount: dayImages.length }
+  })
+}
+
+export async function chooseDayCover(userId: string, date: string, imageId: string) {
+  const chosen = await MediaAsset.exists({ _id: imageId, userId: ownerId(userId), ownerType: 'moment', ownerKey: date, status: 'ready' })
+  if (!chosen) throw new MediaNotFoundError('Không tìm thấy ảnh.')
+  await MediaAsset.updateOne({ _id: chosen._id, status: 'ready' }, { $set: { coverChosenAt: new Date() } })
+  return readMomentDay(userId, date)
+}
+
+/** Days that have moments, newest first; the photos inside each day follow the order they were taken. */
+export async function listMomentDays(userId: string, limit: number, before?: string) {
+  const match = {
+    ownerType: 'moment' as const,
+    status: 'ready' as const,
+    userId: ownerId(userId),
+    ...(before ? { ownerKey: { $lt: before } } : {}),
+  }
+  const dates = (await MediaAsset.aggregate<{ _id: string }>([
+    { $match: match },
+    { $group: { _id: '$ownerKey' } },
+    { $sort: { _id: -1 } },
+    { $limit: limit + 1 },
+  ])).map((day) => day._id)
+  const page = dates.slice(0, limit)
+  const images = page.length === 0 ? [] : await MediaAsset.find({ ...match, ownerKey: { $in: page } }).sort({ createdAt: 1, _id: 1 })
+  return {
+    days: page.map((date) => momentDay(date, images.filter((image) => image.ownerKey === date))),
+    nextBefore: dates.length > limit ? page[page.length - 1] ?? null : null,
+  }
 }
 
 export async function readMedia(storage: MediaStorage, userId: string, imageId: string, variant: 'full' | 'thumbnail') {
@@ -381,8 +453,8 @@ export async function updateMediaCaption(userId: string, imageId: string, input:
         if (!journal) throw new MediaConflictError('Nhật ký đã thay đổi ở nơi khác. Hãy tải lại trước khi sửa chú thích.')
         journalVersion = journal.version
       } else {
-        if (input.journalVersion !== undefined) throw new MediaInputError('Không gửi journalVersion cho ảnh công việc.')
-        if (!await Task.exists({ _id: media.ownerKey, userId: userIdValue }).session(session)) throw new MediaNotFoundError('Không tìm thấy ảnh.')
+        if (input.journalVersion !== undefined) throw new MediaInputError('Chỉ gửi journalVersion cho ảnh nhật ký.')
+        if (media.ownerType === 'task' && !await Task.exists({ _id: media.ownerKey, userId: userIdValue }).session(session)) throw new MediaNotFoundError('Không tìm thấy ảnh.')
       }
       media.caption = input.caption
       media.version += 1
@@ -430,8 +502,8 @@ export async function deleteMedia(storage: MediaStorage, userId: string, imageId
           journalVersion = journal.version
         }
       } else {
-        if (input.journalVersion !== undefined) throw new MediaInputError('Không gửi journalVersion cho ảnh công việc.')
-        if (!await Task.exists({ _id: media.ownerKey, userId: userIdValue }).session(session)) throw new MediaNotFoundError('Không tìm thấy ảnh.')
+        if (input.journalVersion !== undefined) throw new MediaInputError('Chỉ gửi journalVersion cho ảnh nhật ký.')
+        if (media.ownerType === 'task' && !await Task.exists({ _id: media.ownerKey, userId: userIdValue }).session(session)) throw new MediaNotFoundError('Không tìm thấy ảnh.')
       }
       media.status = 'deleting'
       media.cleanupReason = 'asset_deleted'

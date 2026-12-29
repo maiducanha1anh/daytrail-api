@@ -48,6 +48,23 @@ export function verificationEmail(displayName: string, to: string, url: string):
   }
 }
 
+export function storageUsageEmail(to: string, usage: { bucket: string; freeBytes: number; usedBytes: number }): EmailMessage {
+  const gigabytes = (bytes: number) => (bytes / 1_000_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 2 })
+  const percent = Math.floor((usage.usedBytes / usage.freeBytes) * 100)
+  const exceeded = usage.usedBytes >= usage.freeBytes
+  const summary = `Kho ảnh ${usage.bucket} đang dùng ${gigabytes(usage.usedBytes)} GB trên ${gigabytes(usage.freeBytes)} GB miễn phí (${percent}%).`
+  const consequence = exceeded
+    ? 'Dung lượng đã vượt mức miễn phí của Cloudflare R2, nên phần vượt có thể bị tính phí.'
+    : 'Hiện chưa vượt mức miễn phí. Khi vượt, Cloudflare R2 có thể tính phí cho phần vượt.'
+  const advice = 'Mức miễn phí tính chung cho mọi kho ảnh trong tài khoản Cloudflare. Hãy mở mục R2 trong Cloudflare để xem tổng dung lượng và chi phí.'
+  return {
+    to,
+    subject: exceeded ? 'DayTrail: kho ảnh đã vượt mức miễn phí' : `DayTrail: kho ảnh đã dùng ${percent}% mức miễn phí`,
+    text: `${summary}\n\n${consequence}\n\n${advice}`,
+    html: `<p>${escapeHtml(summary)}</p><p>${consequence}</p><p>${advice}</p>`,
+  }
+}
+
 export function passwordChangedEmail(displayName: string, to: string): EmailMessage {
   return {
     to,

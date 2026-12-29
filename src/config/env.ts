@@ -221,19 +221,28 @@ export function loadTestMediaConfig(keySuffix: string): MediaStorageConfig {
   })
 }
 
+// Usage warnings are for the operator, so they default to the address DayTrail sends from.
+function storageAlertEmail(provider: EmailProviderConfig) {
+  const value = process.env.STORAGE_ALERT_EMAIL?.trim()
+  if (value && !/^\S+@\S+\.\S+$/.test(value)) throw new ConfigurationError('STORAGE_ALERT_EMAIL must be an email address')
+  if (provider.provider === 'disabled') return undefined
+  return value || (provider.provider === 'smtp' ? provider.smtp.from : provider.gmail.senderEmail)
+}
+
 export function loadConfig() {
   const port = positiveInteger('PORT', 4000)
   if (port > 65_535) throw new ConfigurationError('PORT must be at most 65535')
   const nodeEnv = process.env.NODE_ENV?.trim() || 'development'
   if (!['development', 'production', 'test'].includes(nodeEnv)) throw new ConfigurationError('NODE_ENV must be development, production, or test')
   const databaseName = applicationDatabaseName()
+  const emailProvider = loadEmailProviderConfig(nodeEnv)
   return Object.freeze({
     authRateLimitMax: positiveInteger('AUTH_RATE_LIMIT_MAX', 10),
     authRateLimitWindowMs: positiveInteger('AUTH_RATE_LIMIT_WINDOW_MS', 15 * 60 * 1_000),
     cookieSecure: nodeEnv === 'production',
     databaseName,
     emailCooldownMs: positiveInteger('EMAIL_COOLDOWN_SECONDS', 60) * 1_000,
-    emailProvider: loadEmailProviderConfig(nodeEnv),
+    emailProvider,
     frontendBaseUrl: frontendBaseUrl(nodeEnv),
     frontendDistDir: nodeEnv === 'production'
       ? resolve(process.env.FRONTEND_DIST_DIR?.trim() || 'render-frontend-dist')
@@ -248,6 +257,7 @@ export function loadConfig() {
     nodeEnv,
     port,
     sessionTtlMs: positiveInteger('SESSION_TTL_DAYS', 7) * DAY_MS,
+    storageAlertEmail: storageAlertEmail(emailProvider),
     trustProxy: nodeEnv === 'production' ? 1 : false,
   })
 }

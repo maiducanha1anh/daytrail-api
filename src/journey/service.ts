@@ -17,6 +17,9 @@ import {
 const EXCERPT_LENGTH = 220
 const PREVIEW_DAY_LIMIT = 6
 const THUMBNAIL_LIMIT = 3
+// The album shows a day's journal photos first, then the moments taken that day.
+const ALBUM_OWNER_TYPES = ['journal', 'moment'] as const
+const albumOwners = { $in: [...ALBUM_OWNER_TYPES] }
 
 type JournalSummary = {
   _id: Types.ObjectId
@@ -32,6 +35,12 @@ type MediaDaySummary = {
   count: number
   date: string
   first: MediaAssetDocument
+}
+
+/** A day of the album: it has a journal, moments, or both. */
+type AlbumDay = {
+  date: string
+  journal: JournalSummary | null
 }
 
 export class JourneyNotFoundError extends Error {
@@ -95,8 +104,8 @@ async function loadHighlights(userId: Types.ObjectId, journals: JournalSummary[]
 
 async function loadMediaDaySummaries(userId: Types.ObjectId, from: string, to: string) {
   const rows = await MediaAsset.aggregate<{ _id: string; count: number; first: MediaAssetDocument }>([
-    { $match: { userId, ownerType: 'journal', ownerKey: { $gte: from, $lte: to }, status: 'ready' } },
-    { $sort: { ownerKey: 1, createdAt: 1, _id: 1 } },
+    { $match: { userId, ownerType: albumOwners, ownerKey: { $gte: from, $lte: to }, status: 'ready' } },
+    { $sort: { ownerKey: 1, ownerType: 1, createdAt: 1, _id: 1 } },
     { $group: { _id: '$ownerKey', count: { $sum: 1 }, first: { $first: '$$ROOT' } } },
     { $sort: { _id: 1 } },
   ])
@@ -106,8 +115,8 @@ async function loadMediaDaySummaries(userId: Types.ObjectId, from: string, to: s
 async function loadMediaDaySummariesForDates(userId: Types.ObjectId, dates: string[]) {
   if (dates.length === 0) return []
   const rows = await MediaAsset.aggregate<{ _id: string; count: number; first: MediaAssetDocument }>([
-    { $match: { userId, ownerType: 'journal', ownerKey: { $in: dates }, status: 'ready' } },
-    { $sort: { ownerKey: 1, createdAt: 1, _id: 1 } },
+    { $match: { userId, ownerType: albumOwners, ownerKey: { $in: dates }, status: 'ready' } },
+    { $sort: { ownerKey: 1, ownerType: 1, createdAt: 1, _id: 1 } },
     { $group: { _id: '$ownerKey', count: { $sum: 1 }, first: { $first: '$$ROOT' } } },
   ])
   return rows.map((row) => ({ count: row.count, date: row._id, first: row.first }))
@@ -117,10 +126,10 @@ async function loadImagesForDates(userId: Types.ObjectId, dates: string[], maxim
   if (dates.length === 0) return new Map<string, ReturnType<typeof imageResponse>[]>()
   const images = await MediaAsset.find({
     userId,
-    ownerType: 'journal',
+    ownerType: albumOwners,
     ownerKey: { $in: dates },
     status: 'ready',
-  }).sort({ ownerKey: 1, createdAt: 1, _id: 1 })
+  }).sort({ ownerKey: 1, ownerType: 1, createdAt: 1, _id: 1 })
   const grouped = new Map<string, ReturnType<typeof imageResponse>[]>()
   for (const image of images) {
     const current = grouped.get(image.ownerKey) ?? []
@@ -141,25 +150,37 @@ function evenlySelect<T>(values: T[], count: number) {
   return [...indices].map((index) => values[index] as T)
 }
 
-function selectPreviewJournals(journals: JournalSummary[], highlights: Map<string, ReturnType<typeof publicHighlight>>) {
-  const featured = journals.filter((journal) => highlights.has(journal._id.toString()))
+type Highlights = Map<string, ReturnType<typeof publicHighlight>>
+
+function highlightOf(day: AlbumDay, highlights: Highlights) {
+  return day.journal ? highlights.get(day.journal._id.toString()) : undefined
+}
+
+function albumDays(journals: JournalSummary[], mediaDates: string[]): AlbumDay[] {
+  const byDate = new Map<string, AlbumDay>(mediaDates.map((date) => [date, { date, journal: null }]))
+  for (const journal of journals) byDate.set(journal.date, { date: journal.date, journal })
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date))
+}
+
+function selectPreviewDays(days: AlbumDay[], highlights: Highlights) {
+  const featured = days.filter((day) => highlightOf(day, highlights))
   const selectedFeatured = evenlySelect(featured, Math.min(PREVIEW_DAY_LIMIT, featured.length))
-  const selectedIds = new Set(selectedFeatured.map((journal) => journal._id.toString()))
-  const remaining = journals.filter((journal) => !selectedIds.has(journal._id.toString()))
+  const selectedDates = new Set(selectedFeatured.map((day) => day.date))
+  const remaining = days.filter((day) => !selectedDates.has(day.date))
   return [...selectedFeatured, ...evenlySelect(remaining, PREVIEW_DAY_LIMIT - selectedFeatured.length)]
     .sort((left, right) => left.date.localeCompare(right.date))
 }
 
-function chooseExcerpt(journals: JournalSummary[], highlights: Map<string, ReturnType<typeof publicHighlight>>) {
-  const withText = journals.filter((journal) => journal.contentPrefix.trim())
-  const selected = withText.find((journal) => highlights.has(journal._id.toString())) ?? withText[0]
+function chooseExcerpt(days: AlbumDay[], highlights: Highlights) {
+  const withText = days.filter((day) => day.journal?.contentPrefix.trim())
+  const selected = (withText.find((day) => highlightOf(day, highlights)) ?? withText[0])?.journal
   const text = selected ? excerpt(selected.contentPrefix, selected.contentLength) : null
   return selected && text ? { date: selected.date, text } : null
 }
 
-function automaticCoverDate(journals: JournalSummary[], highlights: Map<string, ReturnType<typeof publicHighlight>>, media: Map<string, MediaDaySummary>) {
-  return journals.find((journal) => highlights.has(journal._id.toString()) && media.has(journal.date))?.date
-    ?? journals.find((journal) => media.has(journal.date))?.date
+function automaticCoverDate(days: AlbumDay[], highlights: Highlights, media: Map<string, MediaDaySummary>) {
+  return days.find((day) => highlightOf(day, highlights) && media.has(day.date))?.date
+    ?? days.find((day) => media.has(day.date))?.date
     ?? null
 }
 
@@ -168,7 +189,7 @@ async function loadManualCovers(userId: Types.ObjectId, albums: JourneyAlbumDocu
   const images = ids.length === 0 ? [] : await MediaAsset.find({
     _id: { $in: ids },
     userId,
-    ownerType: 'journal',
+    ownerType: albumOwners,
     status: 'ready',
   })
   return new Map(images.map((image) => [image._id.toString(), image]))
@@ -195,18 +216,18 @@ function resolveAlbumCover(
 }
 
 function dayCard(
-  journal: JournalSummary,
+  { date, journal }: AlbumDay,
   highlight: ReturnType<typeof publicHighlight> | undefined,
   imageCount: number,
   images: ReturnType<typeof imageResponse>[],
 ) {
   return {
-    date: journal.date,
-    excerpt: excerpt(journal.contentPrefix, journal.contentLength),
+    date,
+    excerpt: journal ? excerpt(journal.contentPrefix, journal.contentLength) : null,
     highlight: highlight ?? null,
     imageCount,
     images,
-    journalId: journal._id.toString(),
+    journalId: journal?._id.toString() ?? null,
   }
 }
 
@@ -227,26 +248,27 @@ export async function journeyYear(userId: string, year: number) {
   const manualCovers = await loadManualCovers(userIdValue, albums)
   const albumByMonth = new Map(albums.map((album) => [album.month, album]))
   const mediaByDate = new Map(mediaRows.map((row) => [row.date, row]))
+  const days = albumDays(journals, mediaRows.map((row) => row.date))
   return {
     months: Array.from({ length: 12 }, (_, index) => {
       const month = index + 1
       const bounds = monthBounds(year, month)
-      const monthJournals = journals.filter((journal) => journal.date >= bounds.from && journal.date <= bounds.to)
+      const monthDays = days.filter((day) => day.date >= bounds.from && day.date <= bounds.to)
       const album = albumByMonth.get(month)
       const cover = resolveAlbumCover(
         album,
         bounds.from,
         bounds.to,
         manualCovers,
-        automaticCoverDate(monthJournals, highlights, mediaByDate),
+        automaticCoverDate(monthDays, highlights, mediaByDate),
         mediaByDate,
       )
       return {
         ...cover,
         customTitle: album?.title ?? '',
-        dayCount: monthJournals.length,
-        excerpt: chooseExcerpt(monthJournals, highlights),
-        imageCount: monthJournals.reduce((total, journal) => total + (mediaByDate.get(journal.date)?.count ?? 0), 0),
+        dayCount: monthDays.length,
+        excerpt: chooseExcerpt(monthDays, highlights),
+        imageCount: monthDays.reduce((total, day) => total + (mediaByDate.get(day.date)?.count ?? 0), 0),
         month,
         title: album?.title || `Tháng ${month}`,
       }
@@ -264,8 +286,9 @@ export async function journeyMonth(userId: string, year: number, month: number) 
     JourneyAlbum.findOne({ userId: userIdValue, year, month }),
   ])
   const highlights = await loadHighlights(userIdValue, journals)
-  const previewJournals = selectPreviewJournals(journals, highlights)
-  const imagesByDate = await loadImagesForDates(userIdValue, previewJournals.map((journal) => journal.date))
+  const days = albumDays(journals, mediaRows.map((row) => row.date))
+  const previewDays = selectPreviewDays(days, highlights)
+  const imagesByDate = await loadImagesForDates(userIdValue, previewDays.map((day) => day.date))
   const mediaByDate = new Map(mediaRows.map((row) => [row.date, row]))
   const manualCovers = await loadManualCovers(userIdValue, album ? [album] : [])
   return {
@@ -275,32 +298,34 @@ export async function journeyMonth(userId: string, year: number, month: number) 
         bounds.from,
         bounds.to,
         manualCovers,
-        automaticCoverDate(journals, highlights, mediaByDate),
+        automaticCoverDate(days, highlights, mediaByDate),
         mediaByDate,
       ),
       customTitle: album?.title ?? '',
-      dayCount: journals.length,
-      excerpt: chooseExcerpt(journals, highlights),
+      dayCount: days.length,
+      excerpt: chooseExcerpt(days, highlights),
       imageCount: mediaRows.reduce((total, row) => total + row.count, 0),
       month,
       title: album?.title || `Tháng ${month}`,
       year,
     },
-    previewDays: previewJournals.map((journal) => dayCard(
-      journal,
-      highlights.get(journal._id.toString()),
-      mediaByDate.get(journal.date)?.count ?? 0,
-      imagesByDate.get(journal.date) ?? [],
+    previewDays: previewDays.map((day) => dayCard(
+      day,
+      highlightOf(day, highlights),
+      mediaByDate.get(day.date)?.count ?? 0,
+      imagesByDate.get(day.date) ?? [],
     )),
   }
 }
 
 async function listDaysInRange(userIdValue: Types.ObjectId, from: string, to: string, page: number, limit: number) {
-  const filter = { userId: userIdValue, date: { $gte: from, $lte: to } }
-  const [documents, total] = await Promise.all([
-    Journal.find(filter).sort({ date: 1, _id: 1 }).skip((page - 1) * limit).limit(limit),
-    Journal.countDocuments(filter),
+  const [journalDates, mediaDates] = await Promise.all([
+    Journal.distinct('date', { userId: userIdValue, date: { $gte: from, $lte: to } }),
+    MediaAsset.distinct('ownerKey', { userId: userIdValue, ownerType: albumOwners, ownerKey: { $gte: from, $lte: to }, status: 'ready' }),
   ])
+  const allDates = [...new Set([...journalDates, ...mediaDates])].sort()
+  const dates = allDates.slice((page - 1) * limit, page * limit)
+  const documents = await Journal.find({ userId: userIdValue, date: { $in: dates } }).sort({ date: 1, _id: 1 })
   const journals: JournalSummary[] = documents.map((journal) => ({
     _id: journal._id,
     contentLength: Array.from(journal.content).length,
@@ -312,19 +337,19 @@ async function listDaysInRange(userIdValue: Types.ObjectId, from: string, to: st
   }))
   const [highlights, mediaRows, imagesByDate] = await Promise.all([
     loadHighlights(userIdValue, journals),
-    loadMediaDaySummariesForDates(userIdValue, journals.map((journal) => journal.date)),
-    loadImagesForDates(userIdValue, journals.map((journal) => journal.date)),
+    loadMediaDaySummariesForDates(userIdValue, dates),
+    loadImagesForDates(userIdValue, dates),
   ])
   const mediaByDate = new Map(mediaRows.map((row) => [row.date, row]))
   return {
-    days: journals.map((journal) => dayCard(
-      journal,
-      highlights.get(journal._id.toString()),
-      mediaByDate.get(journal.date)?.count ?? 0,
-      imagesByDate.get(journal.date) ?? [],
+    days: albumDays(journals, dates).map((day) => dayCard(
+      day,
+      highlightOf(day, highlights),
+      mediaByDate.get(day.date)?.count ?? 0,
+      imagesByDate.get(day.date) ?? [],
     )),
     from,
-    pagination: pagination(page, limit, total),
+    pagination: pagination(page, limit, allDates.length),
     to,
   }
 }
@@ -336,22 +361,22 @@ export async function journeyDays(userId: string, input: JourneyTimelineInput) {
 export async function journeyDay(userId: string, date: string) {
   const userIdValue = ownerId(userId)
   const journal = await Journal.findOne({ userId: userIdValue, date })
-  if (!journal) return { date, entry: null }
   const [highlight, images] = await Promise.all([
-    JourneyHighlight.findOne({ userId: userIdValue, sourceType: 'journal', sourceId: journal._id }),
-    MediaAsset.find({ userId: userIdValue, ownerType: 'journal', ownerKey: date, status: 'ready' }).sort({ createdAt: 1, _id: 1 }),
+    journal ? JourneyHighlight.findOne({ userId: userIdValue, sourceType: 'journal', sourceId: journal._id }) : null,
+    MediaAsset.find({ userId: userIdValue, ownerType: albumOwners, ownerKey: date, status: 'ready' }).sort({ ownerType: 1, createdAt: 1, _id: 1 }),
   ])
+  if (!journal && images.length === 0) return { date, entry: null }
   return {
     date,
     entry: {
-      content: journal.content,
-      createdAt: journal.createdAt.toISOString(),
+      content: journal?.content ?? '',
+      createdAt: journal?.createdAt.toISOString() ?? null,
       date,
       highlight: highlight ? publicHighlight(highlight) : null,
       images: images.map(imageResponse),
-      journalId: journal._id.toString(),
-      updatedAt: journal.updatedAt.toISOString(),
-      version: journal.version,
+      journalId: journal?._id.toString() ?? null,
+      updatedAt: journal?.updatedAt.toISOString() ?? null,
+      version: journal?.version ?? null,
     },
   }
 }
@@ -362,10 +387,10 @@ export async function updateJourneyAlbum(userId: string, year: number, month: nu
   if (input.coverImageId && !await MediaAsset.exists({
     _id: input.coverImageId,
     userId: userIdValue,
-    ownerType: 'journal',
+    ownerType: albumOwners,
     ownerKey: { $gte: bounds.from, $lte: bounds.to },
     status: 'ready',
-  })) throw new JourneyInputError('Ảnh bìa phải là ảnh nhật ký của chính bạn trong tháng này.')
+  })) throw new JourneyInputError('Ảnh bìa phải là ảnh nhật ký hoặc khoảnh khắc của chính bạn trong tháng này.')
   if (!input.title && input.coverImageId === null) {
     await JourneyAlbum.deleteOne({ userId: userIdValue, year, month })
   } else {
@@ -382,12 +407,12 @@ export async function journeyCoverOptions(userId: string, input: JourneyTimeline
   const userIdValue = ownerId(userId)
   const filter = {
     userId: userIdValue,
-    ownerType: 'journal' as const,
+    ownerType: albumOwners,
     ownerKey: { $gte: input.from, $lte: input.to },
     status: 'ready' as const,
   }
   const [images, total] = await Promise.all([
-    MediaAsset.find(filter).sort({ ownerKey: 1, createdAt: 1, _id: 1 }).skip((input.page - 1) * input.limit).limit(input.limit),
+    MediaAsset.find(filter).sort({ ownerKey: 1, ownerType: 1, createdAt: 1, _id: 1 }).skip((input.page - 1) * input.limit).limit(input.limit),
     MediaAsset.countDocuments(filter),
   ])
   return {
@@ -421,7 +446,7 @@ async function validPhaseCover(userId: Types.ObjectId, imageId: Types.ObjectId |
   return MediaAsset.findOne({
     _id: imageId,
     userId,
-    ownerType: 'journal',
+    ownerType: albumOwners,
     ownerKey: { $gte: startDate, $lte: endDate },
     status: 'ready',
   })
@@ -446,7 +471,7 @@ async function publicPhase(userId: Types.ObjectId, phase: JourneyPhaseDocument) 
 async function ensurePhaseCover(userId: Types.ObjectId, imageId: string | null, startDate: string, endDate: string) {
   if (imageId === null) return null
   const image = await validPhaseCover(userId, new Types.ObjectId(imageId), startDate, endDate)
-  if (!image) throw new JourneyInputError('Ảnh bìa phải là ảnh nhật ký của chính bạn trong khoảng giai đoạn.')
+  if (!image) throw new JourneyInputError('Ảnh bìa phải là ảnh nhật ký hoặc khoảnh khắc của chính bạn trong khoảng giai đoạn.')
   return image._id
 }
 

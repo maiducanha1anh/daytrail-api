@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type { CookieOptions } from 'express'
+import type { CookieOptions, Request } from 'express'
+import { APP_ORIGIN } from '../middleware/requestSecurity.js'
 import type { Types } from 'mongoose'
 import { Session } from '../models/Session.js'
 
@@ -11,6 +12,18 @@ export function createSessionToken() {
 
 export function hashSessionToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
+}
+
+export function isAppRequest(request: Request) {
+  return request.get('origin') === APP_ORIGIN
+}
+
+/** The app sends its token in the Authorization header; browsers send the HttpOnly cookie. */
+export function requestSessionToken(request: Request) {
+  const bearer = /^Bearer ([\w-]{43})$/.exec(request.get('authorization') ?? '')?.[1]
+  if (bearer || isAppRequest(request)) return bearer
+  const cookie: unknown = request.cookies?.[SESSION_COOKIE_NAME]
+  return typeof cookie === 'string' && cookie ? cookie : undefined
 }
 
 export function sessionCookieOptions(secure: boolean, maxAge: number): CookieOptions {

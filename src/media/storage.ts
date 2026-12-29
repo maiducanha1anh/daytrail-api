@@ -4,6 +4,7 @@ import {
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  type _Object,
 } from '@aws-sdk/client-s3'
 import type { MediaStorageConfig } from '../config/env.js'
 
@@ -17,6 +18,10 @@ export interface MediaStorage {
   getObject(key: string): Promise<StoredMediaObject>
   listKeys(prefix: string): Promise<string[]>
   putObject(key: string, body: Buffer, contentType: string): Promise<void>
+}
+
+export interface R2MediaStorage extends MediaStorage {
+  totalBytes(): Promise<number>
 }
 
 export class MediaStorageOperationError extends Error {
@@ -43,7 +48,7 @@ function withAbortTimeout<T>(timeoutMs: number, operation: (signal: AbortSignal)
   return operation(controller.signal).finally(() => clearTimeout(timer))
 }
 
-export function createR2MediaStorage(config: MediaStorageConfig): MediaStorage {
+export function createR2MediaStorage(config: MediaStorageConfig): R2MediaStorage {
   const client = new S3Client({
     credentials: {
       accessKeyId: config.accessKeyId,
@@ -62,6 +67,21 @@ export function createR2MediaStorage(config: MediaStorageConfig): MediaStorage {
     }
   }
 
+  async function listObjects(prefix?: string) {
+    const objects: _Object[] = []
+    let continuationToken: string | undefined
+    do {
+      const result = await send((abortSignal) => client.send(new ListObjectsV2Command({
+        Bucket: config.bucket,
+        ContinuationToken: continuationToken,
+        Prefix: prefix,
+      }), { abortSignal }))
+      objects.push(...result.Contents ?? [])
+      continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined
+    } while (continuationToken)
+    return objects
+  }
+
   return {
     async deleteObject(key) {
       await send((abortSignal) => client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }), { abortSignal }))
@@ -73,18 +93,10 @@ export function createR2MediaStorage(config: MediaStorageConfig): MediaStorage {
       return { body, contentType: result.ContentType || 'application/octet-stream' }
     },
     async listKeys(prefix) {
-      const keys: string[] = []
-      let continuationToken: string | undefined
-      do {
-        const result = await send((abortSignal) => client.send(new ListObjectsV2Command({
-          Bucket: config.bucket,
-          ContinuationToken: continuationToken,
-          Prefix: prefix,
-        }), { abortSignal }))
-        for (const item of result.Contents ?? []) if (item.Key) keys.push(item.Key)
-        continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined
-      } while (continuationToken)
-      return keys
+      return (await listObjects(prefix)).flatMap((item) => item.Key ? [item.Key] : [])
+    },
+    async totalBytes() {
+      return (await listObjects()).reduce((total, item) => total + (item.Size ?? 0), 0)
     },
     async putObject(key, body, contentType) {
       await send((abortSignal) => client.send(new PutObjectCommand({

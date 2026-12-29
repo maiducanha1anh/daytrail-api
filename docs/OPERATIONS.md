@@ -77,7 +77,7 @@ cd C:\daytrail-api
 npm test
 ```
 
-Bộ test hiện có 87 test. Kết quả mong đợi là 87 PASS khi Atlas và R2 test đều sẵn sàng. Sáu test cấu hình xác nhận mặc định `daytrail`, cho phép `daytrail_preview` khi URI khớp, từ chối URI thiếu/sai database và không cho ứng dụng dùng `daytrail_test`. Nếu thiếu/sai `MONGODB_TEST_URI` hoặc bộ biến `R2_TEST_*`, integration test phải dừng trước khi ghi dữ liệu. Khi lỗi, chỉ gửi phần stack trace đã che thông tin nhạy cảm.
+Bộ test hiện có 97 test. Kết quả mong đợi là 97 PASS khi Atlas và R2 test đều sẵn sàng. Sáu test cấu hình xác nhận mặc định `daytrail`, cho phép `daytrail_preview` khi URI khớp, từ chối URI thiếu/sai database và không cho ứng dụng dùng `daytrail_test`. Nếu thiếu/sai `MONGODB_TEST_URI` hoặc bộ biến `R2_TEST_*`, integration test phải dừng trước khi ghi dữ liệu. Khi lỗi, chỉ gửi phần stack trace đã che thông tin nhạy cảm.
 
 Kết quả nghiệm thu:
 
@@ -168,6 +168,15 @@ Worker cleanup chạy một lượt lúc backend khởi động rồi mỗi 30 g
 Ảnh hồ sơ dùng cùng R2 private bucket nhưng có model/prefix riêng, không xuất hiện trong task, journal hoặc Album ký ức. Ảnh vừa upload là ảnh tạm trong tối đa một giờ; lưu hồ sơ sẽ gắn ảnh, còn hủy chỉnh sửa gọi endpoint discard. Worker profile chạy lúc khởi động và theo chu kỳ để retry ảnh tạm/quá hạn hoặc object chưa dọn được. Không xóa object thủ công theo prefix chung.
 
 Nếu thiếu cấu hình R2 development, auth/task/journal vẫn hoạt động; endpoint ảnh trả HTTP 503. Nếu R2 gián đoạn, không tăng timeout hoặc tắt TLS để che lỗi. Kiểm tra biến có tồn tại mà không in giá trị, quyền token trên đúng bucket, rồi thử lại.
+
+### Cảnh báo dung lượng ảnh
+
+Khi khởi động và sau mỗi 6 giờ chạy liên tục, backend cộng dung lượng thật của toàn bộ object trong `R2_BUCKET` rồi so với mức miễn phí 10 GB của Cloudflare R2. Backend gửi một email khi đạt 70%, 90% và 100%; mỗi mức chỉ gửi một lần, và chỉ báo lại nếu dung lượng đã giảm dưới mức đó hơn 5 điểm phần trăm rồi tăng lên. Gửi email lỗi thì thử lại ở lần kiểm tra sau.
+
+- Người nhận là `STORAGE_ALERT_EMAIL`. Để trống thì gửi về địa chỉ gửi thư (`SMTP_FROM` hoặc `GMAIL_SENDER_EMAIL`). Khi `EMAIL_PROVIDER=disabled`, tính năng này tắt.
+- Log khởi động có dòng `Photo storage: ... MB used`. Nếu thấy `Storage usage check failed`, kiểm tra kết nối R2 và cấu hình email.
+- Mức 10 GB tính chung cho cả tài khoản Cloudflare, còn backend chỉ đo bucket đang dùng. Nếu có nhiều bucket, hãy xem tổng trong mục R2 của Cloudflare.
+- Cảnh báo không chặn việc tải ảnh lên và không ngăn Cloudflare tính phí.
 
 ### Kiểm thử ảnh
 

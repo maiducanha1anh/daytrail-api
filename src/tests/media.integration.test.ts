@@ -514,4 +514,83 @@ describe('DayTrail private media integration', { concurrency: 1 }, () => {
     const deletion = await primaryAgent.delete(`/api/tasks/${occurrence.id}`).set('Origin', frontendOrigin).send({})
     assert.ok([200, 202].includes(deletion.status))
   })
+
+  test('moments are day photos kept apart from the journal, paged by day and private', async () => {
+    const add = (agent: ReturnType<typeof request.agent>, date: string, file: Buffer, caption = '', uploadId: string = randomUUID()) => agent
+      .post(`/api/moments/${date}/images`)
+      .set('Origin', frontendOrigin)
+      .field('clientUploadId', uploadId)
+      .field('caption', caption)
+      .attach('file', file, { filename: 'image.jpg', contentType: 'image/jpeg' })
+
+    const uploadId = randomUUID()
+    const first = await add(primaryAgent, '2031-03-01', sampleJpeg, 'Cà phê sáng', uploadId)
+    assert.equal(first.status, 201)
+    assert.equal((await add(primaryAgent, '2031-03-01', sampleJpeg, 'Cà phê sáng', uploadId)).status, 200)
+    const second = await add(primaryAgent, '2031-03-01', samplePng)
+    assert.equal(second.status, 201)
+    assert.equal((await add(primaryAgent, '2031-03-04', sampleJpeg)).status, 201)
+    assert.equal((await add(primaryAgent, '2031-02-30', sampleJpeg)).status, 400)
+
+    // Taking a photo must never create or change a journal; the album shows the days that have photos.
+    assert.equal(await Journal.countDocuments({ userId: primaryUserId, date: { $regex: /^2031-03/ } }), 0)
+    assert.deepEqual((await primaryAgent.get('/api/journals/2031-03-01/images')).body.images, [])
+    const album = (await primaryAgent.get('/api/journey/days?from=2031-03-01&to=2031-03-31')).body.days
+    assert.deepEqual(album.map((day: { date: string; imageCount: number; journalId: string | null }) => [day.date, day.imageCount, day.journalId]), [['2031-03-01', 2, null], ['2031-03-04', 1, null]])
+
+    const newest = await primaryAgent.get('/api/moments?limit=1')
+    assert.equal(newest.status, 200)
+    assert.deepEqual(newest.body.days.map((day: { date: string }) => day.date), ['2031-03-04'])
+    assert.equal(newest.body.nextBefore, '2031-03-04')
+    const older = await primaryAgent.get('/api/moments?limit=1&before=2031-03-04')
+    assert.deepEqual(older.body.days[0].images.map((image: { id: string }) => image.id), [first.body.image.id, second.body.image.id])
+    assert.equal(older.body.nextBefore, null)
+    assert.equal((await primaryAgent.get('/api/moments?limit=0')).status, 400)
+    assert.equal((await primaryAgent.get('/api/moments?before=hom-nay')).status, 400)
+
+    // The first photo represents the day until the user picks another one.
+    const covers = async () => (await primaryAgent.get('/api/moments/covers?month=2031-03')).body.covers
+      .map((cover: { date: string; image: { id: string }; imageCount: number }) => [cover.date, cover.image.id, cover.imageCount])
+    const marchFourth = newest.body.days[0].images[0].id as string
+    const choose = (agent: ReturnType<typeof request.agent>, date: string, imageId: unknown) => agent
+      .put(`/api/moments/${date}/cover`).set('Origin', frontendOrigin).send({ imageId })
+    assert.deepEqual(await covers(), [['2031-03-01', first.body.image.id, 2], ['2031-03-04', marchFourth, 1]])
+    const chosen = await choose(primaryAgent, '2031-03-01', second.body.image.id)
+    assert.equal(chosen.status, 200)
+    assert.equal(chosen.body.coverImageId, second.body.image.id)
+    assert.equal((await covers())[0][1], second.body.image.id)
+    await choose(primaryAgent, '2031-03-01', first.body.image.id)
+    assert.equal((await primaryAgent.get('/api/moments/2031-03-01/images')).body.coverImageId, first.body.image.id)
+    assert.equal((await choose(primaryAgent, '2031-03-04', first.body.image.id)).status, 404)
+    assert.equal((await choose(secondaryAgent, '2031-03-01', first.body.image.id)).status, 404)
+    assert.equal((await choose(primaryAgent, '2031-03-01', 'x')).status, 400)
+    assert.equal((await primaryAgent.get('/api/moments/covers?month=2031-13')).status, 400)
+    assert.deepEqual((await secondaryAgent.get('/api/moments/covers?month=2031-03')).body.covers, [])
+
+    const image = first.body.image as { fullUrl: string; id: string; version: number }
+    assert.deepEqual((await secondaryAgent.get('/api/moments')).body.days, [])
+    assert.equal((await secondaryAgent.get(image.fullUrl)).status, 404)
+    assert.equal((await request(app).get('/api/moments')).status, 401)
+    assert.equal((await primaryAgent.get(image.fullUrl)).status, 200)
+
+    const update = (body: object) => primaryAgent.patch(`/api/images/${image.id}`).set('Origin', frontendOrigin).send(body)
+    assert.equal((await update({ caption: 'Sai', journalVersion: 1, version: image.version })).status, 400)
+    const renamed = await update({ caption: 'Cà phê với bạn', version: image.version })
+    assert.equal(renamed.body.image.caption, 'Cà phê với bạn')
+    const removed = await primaryAgent.delete(`/api/images/${image.id}`).set('Origin', frontendOrigin).send({ version: renamed.body.image.version })
+    assert.equal(removed.status, 200)
+    assert.equal((await primaryAgent.get(image.fullUrl)).status, 404)
+    // Deleting the chosen photo falls back to one that still exists.
+    assert.deepEqual((await covers())[0], ['2031-03-01', second.body.image.id, 1])
+
+    // Fill the rest of the day without uploading 24 files, then check the daily limit.
+    const template = await MediaAsset.findOne({ _id: second.body.image.id }).lean()
+    assert.ok(template)
+    const used = new Set((await MediaAsset.find({ userId: primaryUserId, ownerType: 'moment', ownerKey: '2031-03-01' })).map((item) => item.quotaSlot))
+    await MediaAsset.insertMany(Array.from({ length: 24 }, (_value, slot) => slot).filter((slot) => !used.has(slot)).map((quotaSlot) => {
+      const id = new mongoose.Types.ObjectId()
+      return { ...template, _id: id, clientUploadId: randomUUID(), objectKeyFull: `${keyPrefix}/${id}/full.webp`, objectKeyThumbnail: `${keyPrefix}/${id}/thumbnail.webp`, quotaSlot }
+    }))
+    assert.equal((await add(primaryAgent, '2031-03-01', sampleJpeg)).status, 409)
+  })
 })

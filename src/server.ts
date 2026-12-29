@@ -8,6 +8,7 @@ import { connectDatabase, DatabaseConnectionError, disconnectDatabase, pingDatab
 import { ensureDatabaseIndexes } from './models/indexes.js'
 import { startMediaCleanupWorker } from './media/service.js'
 import { createR2MediaStorage } from './media/storage.js'
+import { startStorageUsageWorker } from './media/usageAlert.js'
 import { startProfileCleanupWorker } from './profile/service.js'
 import { createSmtpEmailSender, createUnavailableEmailSender } from './email/sender.js'
 import { createGmailApiEmailSender } from './email/gmailApi.js'
@@ -16,6 +17,7 @@ let server: Server | undefined
 let shuttingDown = false
 let stopMediaCleanupWorker: (() => void) | undefined
 let stopProfileCleanupWorker: (() => void) | undefined
+let stopStorageUsageWorker: (() => void) | undefined
 
 async function shutdown(signal: NodeJS.Signals) {
   if (shuttingDown) return
@@ -28,6 +30,7 @@ async function shutdown(signal: NodeJS.Signals) {
   forceExitTimer.unref()
   stopMediaCleanupWorker?.()
   stopProfileCleanupWorker?.()
+  stopStorageUsageWorker?.()
   if (server) {
     await new Promise<void>((resolve, reject) => {
       server?.close((error) => error ? reject(error) : resolve())
@@ -79,6 +82,14 @@ async function start() {
   if (mediaStorage) {
     stopMediaCleanupWorker = startMediaCleanupWorker(mediaStorage)
     stopProfileCleanupWorker = startProfileCleanupWorker(mediaStorage)
+    if (config.mediaStorage && config.storageAlertEmail) {
+      stopStorageUsageWorker = startStorageUsageWorker({
+        bucket: config.mediaStorage.bucket,
+        emailSender,
+        recipient: config.storageAlertEmail,
+        totalBytes: mediaStorage.totalBytes,
+      })
+    }
   }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => void shutdown(signal).then(() => process.exit(0)).catch(() => process.exit(1)))

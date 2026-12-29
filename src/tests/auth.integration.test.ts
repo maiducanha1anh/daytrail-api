@@ -242,4 +242,35 @@ describe('DayTrail auth integration', { concurrency: 1 }, () => {
     }
     assert.deepEqual(registerStatuses, [400, 400, 429])
   })
+
+  test('the phone app logs in with a Bearer token instead of a cookie', async () => {
+    const appOrigin = 'https://localhost'
+    const appEmail = email('phone-app')
+    assert.equal((await register(app, appEmail)).status, 201)
+
+    const preflight = await request(app).options('/api/auth/login').set('Origin', appOrigin).set('Access-Control-Request-Method', 'POST').set('Access-Control-Request-Headers', 'authorization,content-type')
+    assert.equal(preflight.headers['access-control-allow-origin'], appOrigin)
+    assert.equal(preflight.headers['access-control-allow-credentials'], undefined)
+    assert.match(preflight.headers['access-control-allow-headers'] ?? '', /authorization/)
+
+    const login = await request(app).post('/api/auth/login').set('Origin', appOrigin).send({ email: appEmail, password: validPassword })
+    assert.equal(login.status, 200)
+    assert.equal(login.headers['set-cookie'], undefined)
+    const token = login.body.sessionToken as string
+    assert.match(token, /^[\w-]{43}$/)
+
+    const me = (configure: (call: request.Test) => request.Test) => configure(request(app).get('/api/auth/me').set('Origin', appOrigin))
+    assert.equal((await me((call) => call.set('Authorization', `Bearer ${token}`))).body.user.email, appEmail)
+    assert.equal((await me((call) => call.set('Authorization', `Bearer ${'x'.repeat(43)}`))).status, 401)
+    // A cookie must never authenticate a request that comes from the app origin.
+    assert.equal((await me((call) => call.set('Cookie', `${SESSION_COOKIE_NAME}=${token}`))).status, 401)
+
+    const webLogin = await request(app).post('/api/auth/login').set('Origin', frontendOrigin).send({ email: appEmail, password: validPassword })
+    assert.equal(webLogin.body.sessionToken, undefined)
+    assert.ok(cookieFrom(webLogin))
+
+    const logout = await request(app).post('/api/auth/logout').set('Origin', appOrigin).set('Authorization', `Bearer ${token}`).send({})
+    assert.equal(logout.status, 204)
+    assert.equal((await me((call) => call.set('Authorization', `Bearer ${token}`))).status, 401)
+  })
 })

@@ -3,7 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { AccountActionError, changePassword, resetPassword, sendEmailVerification, sendPasswordReset, verifyEmail } from '../auth/accountLifecycle.js'
 import { hashPassword, passwordValidationError, verifyPassword } from '../auth/password.js'
-import { createSession, clearSessionCookieOptions, hashSessionToken, SESSION_COOKIE_NAME, sessionCookieOptions } from '../auth/session.js'
+import { createSession, clearSessionCookieOptions, hashSessionToken, isAppRequest, requestSessionToken, SESSION_COOKIE_NAME, sessionCookieOptions } from '../auth/session.js'
 import type { EmailSender } from '../email/sender.js'
 import { requireAuthentication } from '../middleware/authentication.js'
 import { requireAllowedOrigin, requireJson } from '../middleware/requestSecurity.js'
@@ -155,6 +155,7 @@ async function login(request: Request, response: Response, options: AuthRouterOp
     await Session.deleteOne({ _id: session._id })
     return void response.status(401).json({ error: INVALID_LOGIN_MESSAGE })
   }
+  if (isAppRequest(request)) return void response.set('Cache-Control', 'no-store').json({ sessionToken: token, user: publicUser(user) })
   response.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions(options.cookieSecure, options.sessionTtlMs))
   response.json({ user: publicUser(user) })
 }
@@ -166,8 +167,8 @@ async function me(request: Request, response: Response) {
 }
 
 async function logout(request: Request, response: Response, cookieSecure: boolean) {
-  const token = request.cookies?.[SESSION_COOKIE_NAME]
-  if (typeof token === 'string' && token) await Session.deleteOne({ tokenHash: hashSessionToken(token) })
+  const token = requestSessionToken(request)
+  if (token) await Session.deleteOne({ tokenHash: hashSessionToken(token) })
   response.clearCookie(SESSION_COOKIE_NAME, clearSessionCookieOptions(cookieSecure))
   response.status(204).end()
 }
