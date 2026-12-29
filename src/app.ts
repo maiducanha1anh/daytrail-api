@@ -2,7 +2,7 @@ import cors from 'cors'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import { isAppRequest } from './auth/session.js'
-import { APP_ORIGIN } from './middleware/requestSecurity.js'
+import { APP_ORIGINS } from './middleware/requestSecurity.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createExportRouter } from './routes/export.js'
 import { createJournalRouter } from './routes/journals.js'
@@ -39,7 +39,7 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
     credentials: true,
     origin: (origin, callback) => callback(null, !origin || origin === frontendOrigin),
   })
-  const allowApp = cors({ credentials: false, maxAge: 600, origin: APP_ORIGIN })
+  const allowApp = cors({ credentials: false, maxAge: 600, origin: APP_ORIGINS })
   app.use((request, response, next) => (isAppRequest(request) ? allowApp : allowFrontend)(request, response, next))
   app.use(cookieParser())
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', service: 'daytrail-api' }))

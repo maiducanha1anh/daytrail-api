@@ -243,9 +243,8 @@ describe('DayTrail auth integration', { concurrency: 1 }, () => {
     assert.deepEqual(registerStatuses, [400, 400, 429])
   })
 
-  test('the phone app logs in with a Bearer token instead of a cookie', async () => {
-    const appOrigin = 'https://localhost'
-    const appEmail = email('phone-app')
+  for (const [phone, appOrigin] of [['android', 'https://localhost'], ['iphone', 'capacitor://localhost']] as const) test(`the ${phone} app logs in with a Bearer token instead of a cookie`, async () => {
+    const appEmail = email(`${phone}-app`)
     assert.equal((await register(app, appEmail)).status, 201)
 
     const preflight = await request(app).options('/api/auth/login').set('Origin', appOrigin).set('Access-Control-Request-Method', 'POST').set('Access-Control-Request-Headers', 'authorization,content-type')
