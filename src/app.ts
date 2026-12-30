@@ -2,6 +2,7 @@ import cors from 'cors'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import { isAppRequest } from './auth/session.js'
+import type { GoogleLogin } from './auth/google.js'
 import { APP_ORIGINS } from './middleware/requestSecurity.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createExportRouter } from './routes/export.js'
@@ -23,6 +24,7 @@ type AppDependencies = {
   frontendBaseUrl?: string
   frontendDistDir?: string
   frontendOrigin: string
+  googleLogin?: GoogleLogin
   isDatabaseReady: () => Promise<boolean>
   mediaKeyPrefix?: string
   mediaStorage?: MediaStorage
@@ -31,7 +33,7 @@ type AppDependencies = {
   trustProxy?: boolean | number
 }
 
-export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecure, emailCooldownMs = 60_000, emailSender = createUnavailableEmailSender(), frontendDistDir, frontendOrigin, frontendBaseUrl = frontendOrigin, isDatabaseReady, mediaKeyPrefix, mediaStorage, mediaUploadConcurrency = 2, sessionTtlMs, trustProxy = false }: AppDependencies) {
+export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecure, emailCooldownMs = 60_000, emailSender = createUnavailableEmailSender(), frontendDistDir, frontendOrigin, frontendBaseUrl = frontendOrigin, googleLogin, isDatabaseReady, mediaKeyPrefix, mediaStorage, mediaUploadConcurrency = 2, sessionTtlMs, trustProxy = false }: AppDependencies) {
   const app = express()
   if (trustProxy) app.set('trust proxy', trustProxy)
   app.disable('x-powered-by')
@@ -53,6 +55,7 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
     emailSender,
     frontendBaseUrl,
     frontendOrigin,
+    googleLogin,
     rateLimitMax: authRateLimitMax,
     rateLimitWindowMs: authRateLimitWindowMs,
     sessionTtlMs,

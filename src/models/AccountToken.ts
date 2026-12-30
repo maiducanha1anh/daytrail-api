@@ -1,8 +1,10 @@
 import mongoose, { type Model, type Types } from 'mongoose'
 
-export type AccountTokenPurpose = 'data_export' | 'email_verification' | 'password_reset'
+export type AccountTokenPurpose = 'app_login' | 'data_export' | 'email_verification' | 'password_reset'
 
 export type AccountTokenRecord = {
+  /** Only for app_login: the hash of a secret that never leaves the phone. */
+  challenge?: string
   createdAt: Date
   deliveredAt?: Date
   email: string
@@ -15,7 +17,8 @@ export type AccountTokenRecord = {
 
 const accountTokenSchema = new mongoose.Schema<AccountTokenRecord>({
   tokenHash: { type: String, required: true },
-  purpose: { type: String, enum: ['data_export', 'email_verification', 'password_reset'], required: true },
+  purpose: { type: String, enum: ['app_login', 'data_export', 'email_verification', 'password_reset'], required: true },
+  challenge: { type: String, maxlength: 43 },
   userId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
   email: { type: String, required: true, maxlength: 254 },
   expiresAt: { type: Date, required: true },

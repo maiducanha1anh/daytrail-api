@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createApp } from './app.js'
+import { createGoogleLogin } from './auth/google.js'
 import { ConfigurationError, loadConfig } from './config/env.js'
 import { connectDatabase, DatabaseConnectionError, disconnectDatabase, pingDatabase } from './database/mongoose.js'
 import { ensureDatabaseIndexes } from './models/indexes.js'
@@ -69,6 +70,7 @@ async function start() {
     frontendBaseUrl: config.frontendBaseUrl,
     frontendDistDir: config.frontendDistDir,
     frontendOrigin: config.frontendOrigin,
+    googleLogin: config.googleLogin && createGoogleLogin(config.googleLogin),
     isDatabaseReady: () => pingDatabase(config.mongodbPingTimeoutMs),
     mediaKeyPrefix: config.mediaStorage?.keyPrefix,
     mediaStorage,

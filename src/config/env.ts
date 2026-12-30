@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { GoogleLoginConfig } from '../auth/google.js'
 import type { GmailApiConfig } from '../email/gmailApi.js'
 import type { SmtpConfig } from '../email/sender.js'
 
@@ -221,6 +222,22 @@ export function loadTestMediaConfig(keySuffix: string): MediaStorageConfig {
   })
 }
 
+// The JSON file Google gives for a "Web application" client. Without it, the Google button stays hidden.
+function googleLoginConfig(nodeEnv: string, port: number): GoogleLoginConfig | undefined {
+  const path = process.env.GOOGLE_LOGIN_CLIENT_FILE?.trim()
+  if (!path) return undefined
+  let web: Record<string, unknown> | undefined
+  try {
+    web = (JSON.parse(readFileSync(path, 'utf8')) as { web?: Record<string, unknown> }).web
+  } catch {
+    throw new ConfigurationError('GOOGLE_LOGIN_CLIENT_FILE could not be read as JSON')
+  }
+  if (typeof web?.client_id !== 'string' || typeof web.client_secret !== 'string') throw new ConfigurationError('GOOGLE_LOGIN_CLIENT_FILE must be a Web application client')
+  // In production the API and the web share one address.
+  const apiBaseUrl = nodeEnv === 'production' ? frontendBaseUrl(nodeEnv) : `http://localhost:${port}`
+  return { clientId: web.client_id, clientSecret: web.client_secret, redirectUri: `${apiBaseUrl}/api/auth/google/callback` }
+}
+
 // Usage warnings are for the operator, so they default to the address DayTrail sends from.
 function storageAlertEmail(provider: EmailProviderConfig) {
   const value = process.env.STORAGE_ALERT_EMAIL?.trim()
@@ -248,6 +265,7 @@ export function loadConfig() {
       ? resolve(process.env.FRONTEND_DIST_DIR?.trim() || 'render-frontend-dist')
       : undefined,
     frontendOrigin: frontendOrigin(),
+    googleLogin: googleLoginConfig(nodeEnv, port),
     httpRequestTimeoutMs: positiveInteger('HTTP_REQUEST_TIMEOUT_MS', 30_000),
     mongodbConnectTimeoutMs: positiveInteger('MONGODB_CONNECT_TIMEOUT_MS', 10_000),
     mongodbPingTimeoutMs: positiveInteger('MONGODB_PING_TIMEOUT_MS', 3_000),

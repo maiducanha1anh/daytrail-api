@@ -81,6 +81,15 @@ Với Gmail API, chọn đúng một cách nạp bí mật:
 
 Không cấu hình đồng thời hai cách. `GMAIL_SENDER_EMAIL` là địa chỉ gửi cố định; request của người dùng không được thay đổi trường From.
 
+## Đăng nhập bằng Google
+
+1. Trong Google Cloud, tạo OAuth client loại **Web application** với hai redirect URI: `http://localhost:4000/api/auth/google/callback` và `<địa chỉ web online>/api/auth/google/callback`.
+2. Tải file JSON, để ngoài repo và đặt `GOOGLE_LOGIN_CLIENT_FILE` thành đường dẫn tới file đó. Trên Render, tạo Secret File rồi đặt biến này thành `/etc/secrets/<tên file>`.
+
+Để trống biến thì nút Google không hiện. Backend chỉ xin `openid email profile`, không lưu token Google. Trên app điện thoại, trang Google mở trong trình duyệt rồi quay lại app bằng mã dùng một lần, hết hạn sau 2 phút.
+
+Email đã có tài khoản DayTrail chỉ được nối với Google khi email đó đã xác minh trong DayTrail và do Google quản lý (Gmail hoặc Google Workspace). Tài khoản tạo bằng Google chưa có mật khẩu; dùng "Quên mật khẩu" để tạo.
+
 ## Cấp quyền Gmail trên Windows
 
 Công cụ quản trị chỉ chạy thủ công, mở trình duyệt hệ thống và nhận callback trên một cổng ngẫu nhiên chỉ bind `127.0.0.1`. Công cụ dùng state, PKCE, xin duy nhất scope `gmail.send`, yêu cầu offline access và từ chối ghi đè file token đã tồn tại.

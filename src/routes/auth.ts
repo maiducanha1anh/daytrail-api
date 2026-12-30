@@ -6,7 +6,9 @@ import { hashPassword, passwordValidationError, verifyPassword } from '../auth/p
 import { createSession, clearSessionCookieOptions, hashSessionToken, isAppRequest, requestSessionToken, SESSION_COOKIE_NAME, sessionCookieOptions } from '../auth/session.js'
 import type { EmailSender } from '../email/sender.js'
 import { requireAuthentication } from '../middleware/authentication.js'
+import type { GoogleLogin } from '../auth/google.js'
 import { requireAllowedOrigin, requireJson } from '../middleware/requestSecurity.js'
+import { createGoogleAuthRouter } from './googleAuth.js'
 import { Session } from '../models/Session.js'
 import { User, type UserDocument } from '../models/User.js'
 
@@ -16,6 +18,7 @@ type AuthRouterOptions = {
   emailSender: EmailSender
   frontendBaseUrl: string
   frontendOrigin: string
+  googleLogin?: GoogleLogin
   rateLimitMax: number
   rateLimitWindowMs: number
   sessionTtlMs: number
@@ -141,7 +144,7 @@ async function login(request: Request, response: Response, options: AuthRouterOp
   const password = body.password
   if (passwordValidationError(password)) return void response.status(401).json({ error: INVALID_LOGIN_MESSAGE })
   const user = await User.findOne({ email }).select('+passwordHash')
-  const passwordMatches = user
+  const passwordMatches = user?.passwordHash
     ? await verifyPassword(password, user.passwordHash)
     : await verifyPassword(password, await DUMMY_PASSWORD_HASH).then(() => false)
   if (!user || !passwordMatches) return void response.status(401).json({ error: INVALID_LOGIN_MESSAGE })
@@ -240,6 +243,16 @@ export function createAuthRouter(options: AuthRouterOptions) {
   const emailCooldownLimiter = createLimiter(options.emailCooldownMs, 1, hashedTargetKey)
   const resendCooldownLimiter = createLimiter(options.emailCooldownMs, 1, authenticatedKey)
 
+  router.use('/google', createGoogleAuthRouter({
+    cookieSecure: options.cookieSecure,
+    frontendBaseUrl: options.frontendBaseUrl,
+    frontendOrigin: options.frontendOrigin,
+    googleLogin: options.googleLogin,
+    // One sign-in makes two or three requests, so it gets its own, wider limit.
+    limiter: createLimiter(options.rateLimitWindowMs, options.rateLimitMax * 3),
+    publicUser,
+    sessionTtlMs: options.sessionTtlMs,
+  }))
   router.post('/register', allowedOrigin, requireJson, parseJson, standardLimiter, (request, response) => register(request, response, options))
   router.post('/login', allowedOrigin, requireJson, parseJson, standardLimiter, (request, response) => login(request, response, options))
   router.get('/me', requireAuthentication, (request, response) => me(request, response))

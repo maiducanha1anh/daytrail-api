@@ -116,7 +116,7 @@ describe('DayTrail auth integration', { concurrency: 1 }, () => {
     const stored = await User.findOne({ email: primaryEmail }).select('+passwordHash')
     assert.ok(stored)
     assert.notEqual(stored.passwordHash, validPassword)
-    assert.equal(await verifyPassword(validPassword, stored.passwordHash), true)
+    assert.equal(await verifyPassword(validPassword, stored.passwordHash ?? ''), true)
 
     const shortPassword = await request(app)
       .post('/api/auth/register')
