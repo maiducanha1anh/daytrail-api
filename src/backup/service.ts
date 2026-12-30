@@ -18,11 +18,17 @@ type Row = mongo.Document & { _id: mongo.ObjectId }
 type Snapshot = { collections: Record<string, Row[]>; format: 'daytrail-backup'; version: 1 }
 type Photo = { contentType: string; key: string; size: number }
 
-function photosOf(snapshot: Snapshot): Photo[] {
-  return PHOTO_COLLECTIONS.flatMap((name) => snapshot.collections[name] ?? []).filter((row) => row.status === 'ready').flatMap((row) => [
+/** Every stored file of one photo; a moment can also have a short clip. */
+function filesOf(row: Row): Photo[] {
+  return [
     { contentType: String(row.mimeType), key: String(row.objectKeyFull), size: Number(row.byteSize) },
     { contentType: String(row.mimeType), key: String(row.objectKeyThumbnail), size: Number(row.thumbnailByteSize) },
-  ])
+    ...(row.video ? [{ contentType: String(row.video.mimeType), key: String(row.video.objectKey), size: Number(row.video.byteSize) }] : []),
+  ]
+}
+
+function photosOf(snapshot: Snapshot): Photo[] {
+  return PHOTO_COLLECTIONS.flatMap((name) => snapshot.collections[name] ?? []).filter((row) => row.status === 'ready').flatMap(filesOf)
 }
 
 function photoPath(directory: string, key: string) {
@@ -150,7 +156,7 @@ export async function restoreBackup({ apply, database, directory, name, storage 
     const existing = new Set((await collection.find({}, { projection: { _id: 1 } }).toArray()).map((row) => String(row._id)))
     const isPhoto = PHOTO_COLLECTIONS.includes(collectionName)
     const absent = rows.filter((row) => !existing.has(String(row._id))
-      && (!isPhoto || (row.status === 'ready' && !unavailable.has(String(row.objectKeyFull)) && !unavailable.has(String(row.objectKeyThumbnail)))))
+      && (!isPhoto || (row.status === 'ready' && filesOf(row).every(({ key }) => !unavailable.has(key)))))
     const result = { conflicts: 0, restored: absent.length }
     if (apply) {
       result.restored = 0

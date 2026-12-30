@@ -255,7 +255,7 @@ Contract body/response và mã lỗi nằm tại `C:\daytrail-web\docs\API_CONTR
 ## Backend ảnh riêng tư
 
 - Mỗi task hoặc journal có tối đa 12 ảnh; input tối đa 8 MiB; chỉ nhận JPEG, PNG và WebP tĩnh.
-- Backend kiểm tra bytes/giải mã, xoay orientation, bỏ metadata, tạo WebP full tối đa 2.560 px và thumbnail tối đa 480 px. Bucket R2 luôn private; client chỉ đọc qua endpoint có session.
+- Backend kiểm tra bytes/giải mã, xoay orientation, bỏ metadata, tạo WebP full tối đa 2.560 px và thumbnail tối đa 480 px. Khoảnh khắc có thể kèm một video ngắn (field `clip`, MP4 hoặc WebM, tối đa 8 MiB); video lưu nguyên như điện thoại gửi, đọc qua `?variant=video`. Bucket R2 luôn private; client chỉ đọc qua endpoint có session.
 - Thiếu cấu hình R2 không làm hỏng auth/task/journal. Chỉ endpoint ảnh trả HTTP 503 với mã `MEDIA_STORAGE_UNAVAILABLE`.
 - Backend gửi email cảnh báo khi kho ảnh đạt 70%, 90% và 100% mức miễn phí; xem `docs/OPERATIONS.md`.
 - Biến `R2_*` chỉ đặt trong backend. Không đưa access key/secret vào frontend, tài liệu, log hay Git.

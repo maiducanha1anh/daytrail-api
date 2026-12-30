@@ -16,7 +16,9 @@ function gallery(images: ExportedImage[]) {
   if (images.length === 0) return ''
   return `<div class="photos">${images.map((image) => {
     const caption = escapeHtml(image.caption)
-    const picture = image.file
+    const picture = image.video
+      ? `<video controls preload="metadata" src="${escapeHtml(image.video)}"${image.file ? ` poster="${escapeHtml(image.file)}"` : ''}></video>`
+      : image.file
       ? `<a href="${escapeHtml(image.file)}"><img loading="lazy" src="${escapeHtml(image.file)}" alt="${caption}"></a>`
       : '<span class="missing">Không tải được ảnh này</span>'
     return `<figure>${picture}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`
@@ -27,7 +29,7 @@ const style = `body{margin:0 auto;max-width:820px;padding:32px 18px;color:#23443
 h1,h2,h3{font-family:Lora,Cambria,"Noto Serif",serif;line-height:1.3}section{margin:18px 0;padding:20px;border:1px solid #dcded5;border-radius:12px;background:#fffdf8}
 section h2{margin:0 0 10px;font-size:21px}h3{margin:18px 0 6px;font-size:16px}.muted{color:#5f665f}.text{white-space:pre-wrap;overflow-wrap:anywhere}
 ul{margin:0;padding:0;list-style:none}li{margin:6px 0;overflow-wrap:anywhere}.note{margin:2px 0 0 26px;color:#5f665f;white-space:pre-wrap}
-.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:12px}figure{margin:0}img{width:100%;border-radius:10px}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:12px}figure{margin:0}img,video{width:100%;border-radius:10px}
 figcaption,.missing{color:#5f665f;font-size:14px}`
 
 /** A page that opens on any computer without DayTrail or a network connection. */

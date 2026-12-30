@@ -72,35 +72,36 @@ function createUploadConcurrencyGuard(maximum: number) {
   }
 }
 
-const multipart = multer({
-  limits: {
-    fieldNameSize: 64,
-    fieldSize: 2_048,
-    fields: 4,
-    fileSize: MEDIA_MAX_FILE_BYTES,
-    files: 1,
-    parts: 5,
-  },
-  storage: multer.memoryStorage(),
-})
+const uploadLimits = { fieldNameSize: 64, fieldSize: 2_048, fields: 4, fileSize: MEDIA_MAX_FILE_BYTES }
+const multipart = multer({ limits: { ...uploadLimits, files: 1, parts: 5 }, storage: multer.memoryStorage() })
+const momentMultipart = multer({ limits: { ...uploadLimits, files: 2, parts: 6 }, storage: multer.memoryStorage() })
 
 function parseSingleImage(request: Request, response: Response, next: NextFunction) {
   request.setTimeout(30_000)
   multipart.single('file')(request, response, next)
 }
 
-function uploadFields(request: Request) {
-  if (!request.file) throw new MediaInputError('Trường file là bắt buộc và chỉ nhận một ảnh.')
+function parseMoment(request: Request, response: Response, next: NextFunction) {
+  request.setTimeout(30_000)
+  momentMultipart.fields([{ maxCount: 1, name: 'file' }, { maxCount: 1, name: 'clip' }])(request, response, next)
+}
+
+function uploadedMomentFile(request: Request, name: 'clip' | 'file') {
+  return (request.files as Record<string, Express.Multer.File[]> | undefined)?.[name]?.[0]
+}
+
+function uploadFields(request: Request, file = request.file) {
+  if (!file) throw new MediaInputError('Trường file là bắt buộc và chỉ nhận một ảnh.')
   return {
     caption: mediaCaption(request.body?.caption),
     clientUploadId: clientUploadId(request.body?.clientUploadId),
-    file: request.file.buffer,
+    file: file.buffer,
   }
 }
 
 function mediaErrorHandler(error: unknown, _request: Request, response: Response, next: NextFunction) {
   if (error instanceof multer.MulterError) {
-    if (error.code === 'LIMIT_FILE_SIZE') response.status(413).json({ error: 'Mỗi ảnh không được vượt quá 8 MiB.' })
+    if (error.code === 'LIMIT_FILE_SIZE') response.status(413).json({ error: `Mỗi ${error.field === 'clip' ? 'video' : 'ảnh'} không được vượt quá 8 MiB.` })
     else response.status(400).json({ error: 'Form upload ảnh không hợp lệ hoặc có quá nhiều trường/file.' })
     return
   }
@@ -232,11 +233,12 @@ export function createMomentRouter(options: MediaRouterOptions) {
     requireAllowedOrigin(options.frontendOrigin),
     requireMultipart,
     uploadGuard,
-    parseSingleImage,
+    parseMoment,
     asyncHandler(async (request, response) => {
       const { keyPrefix, storage } = configuredStorage(options)
       const result = await uploadMedia(storage, {
-        ...uploadFields(request),
+        ...uploadFields(request, uploadedMomentFile(request, 'file')),
+        clip: uploadedMomentFile(request, 'clip')?.buffer,
         keyPrefix,
         ownerKey: journalDate(request.params.date),
         ownerType: 'moment',
@@ -255,8 +257,9 @@ export function createImageRouter(options: MediaRouterOptions) {
   router.use(requireAuthentication)
   router.get('/:imageId/file', asyncHandler(async (request, response) => {
     const { storage } = configuredStorage(options)
-    if (request.query.variant !== 'full' && request.query.variant !== 'thumbnail') throw new MediaInputError('variant phải là full hoặc thumbnail.')
-    const object = await readMedia(storage, authenticatedUserId(request), mediaId(request.params.imageId), request.query.variant)
+    const { variant } = request.query
+    if (variant !== 'full' && variant !== 'thumbnail' && variant !== 'video') throw new MediaInputError('variant phải là full, thumbnail hoặc video.')
+    const object = await readMedia(storage, authenticatedUserId(request), mediaId(request.params.imageId), variant)
     response
       .set('Cache-Control', 'private, no-store')
       .set('Content-Type', object.contentType)

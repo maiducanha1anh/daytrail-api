@@ -11,6 +11,7 @@ import {
   MediaNotFoundError,
   MediaStorageUnavailableError,
 } from './errors.js'
+import { clipMimeType, type ClipMimeType } from './clip.js'
 import { mediaPayloadHash, processImage, type ProcessedImage } from './image.js'
 import { MediaStorageOperationError, type MediaStorage } from './storage.js'
 import { MEDIA_MAX_IMAGES_PER_OWNER, MEDIA_MAX_MOMENTS_PER_DAY, type DeleteMediaInput, type UpdateCaptionInput } from './validation.js'
@@ -23,6 +24,8 @@ const UPLOAD_DELETE_GRACE_MS = 60_000
 type UploadMediaInput = {
   caption: string
   clientUploadId: string
+  /** A moment can be a short clip; `file` is then its first frame. */
+  clip?: Buffer
   file: Buffer
   journalVersion?: number | null
   keyPrefix: string
@@ -63,6 +66,7 @@ export function publicMedia(media: MediaAssetDocument) {
     thumbnailWidth: media.thumbnailWidth,
     updatedAt: media.updatedAt.toISOString(),
     version: media.version,
+    videoUrl: media.video ? `/api/images/${media._id.toString()}/file?variant=video` : null,
   }
 }
 
@@ -107,7 +111,7 @@ async function verifyOwner(
   throw new MediaNotFoundError('Không tìm thấy nhật ký.')
 }
 
-async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage, payloadHash: string) {
+async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage, payloadHash: string, clipType?: ClipMimeType) {
   const userId = ownerId(input.userId)
   const maximum = imageLimit(input.ownerType)
   for (let attempt = 0; attempt < maximum + 1; attempt += 1) {
@@ -161,6 +165,9 @@ async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage,
           thumbnailHeight: processed.thumbnailHeight,
           thumbnailWidth: processed.thumbnailWidth,
           userId,
+          ...(input.clip && clipType ? {
+            video: { byteSize: input.clip.length, mimeType: clipType, objectKey: `${objectBase}/video.${clipType === 'video/mp4' ? 'mp4' : 'webm'}` },
+          } : {}),
         }], { session })
         if (!media) throw new Error('Media upload reservation was not created')
         return { existing: media, reserved: true }
@@ -244,6 +251,7 @@ async function cleanupAsset(storage: MediaStorage, media: MediaAssetDocument) {
   const results = await Promise.allSettled([
     storage.deleteObject(media.objectKeyFull),
     storage.deleteObject(media.objectKeyThumbnail),
+    ...(media.video ? [storage.deleteObject(media.video.objectKey)] : []),
   ])
   const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
   if (!failure) {
@@ -306,9 +314,11 @@ export function startMediaCleanupWorker(storage: MediaStorage, intervalMs = 30_0
 }
 
 export async function uploadMedia(storage: MediaStorage, input: UploadMediaInput) {
+  if (input.clip && input.ownerType !== 'moment') throw new MediaInputError('Chỉ khoảnh khắc mới lưu được video.')
+  const clipType = input.clip && clipMimeType(input.clip)
   const processed = await processImage(input.file)
-  const payloadHash = mediaPayloadHash(input.file, input.caption)
-  const reservation = await reserveUpload(input, processed, payloadHash)
+  const payloadHash = mediaPayloadHash(input.file, input.caption, input.clip)
+  const reservation = await reserveUpload(input, processed, payloadHash, clipType)
   if (!reservation.reserved) {
     const journalVersion = input.ownerType === 'journal'
       ? (await Journal.findOne({ userId: ownerId(input.userId), date: input.ownerKey }).select('version'))?.version
@@ -319,6 +329,7 @@ export async function uploadMedia(storage: MediaStorage, input: UploadMediaInput
   try {
     await storage.putObject(media.objectKeyFull, processed.full, 'image/webp')
     await storage.putObject(media.objectKeyThumbnail, processed.thumbnail, 'image/webp')
+    if (input.clip && media.video) await storage.putObject(media.video.objectKey, input.clip, media.video.mimeType)
   } catch (error: unknown) {
     await queueCleanup(media._id, 'upload_storage_failed').catch(() => undefined)
     const queued = await MediaAsset.findById(media._id)
@@ -417,11 +428,12 @@ export async function listMomentDays(userId: string, limit: number, before?: str
   }
 }
 
-export async function readMedia(storage: MediaStorage, userId: string, imageId: string, variant: 'full' | 'thumbnail') {
+export async function readMedia(storage: MediaStorage, userId: string, imageId: string, variant: 'full' | 'thumbnail' | 'video') {
   const media = await MediaAsset.findOne({ _id: imageId, userId: ownerId(userId), status: 'ready' })
   if (!media) throw new MediaNotFoundError('Không tìm thấy ảnh.')
   await ensureCurrentOwner(media)
-  const key = variant === 'full' ? media.objectKeyFull : media.objectKeyThumbnail
+  const key = variant === 'video' ? media.video?.objectKey : variant === 'full' ? media.objectKeyFull : media.objectKeyThumbnail
+  if (!key) throw new MediaNotFoundError('Không tìm thấy video.')
   let object
   try {
     object = await storage.getObject(key)

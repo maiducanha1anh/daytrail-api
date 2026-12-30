@@ -593,4 +593,47 @@ describe('DayTrail private media integration', { concurrency: 1 }, () => {
     }))
     assert.equal((await add(primaryAgent, '2031-03-01', sampleJpeg)).status, 409)
   })
+
+  test('a moment can be a short clip whose first frame is the photo', async () => {
+    const clip = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(5_000, 7)])
+    const uploadId = randomUUID()
+    const send = (path: string, video: Buffer, id: string = randomUUID()) => primaryAgent.post(path).set('Origin', frontendOrigin)
+      .field('clientUploadId', id)
+      .attach('file', sampleJpeg, { filename: 'image.jpg', contentType: 'image/jpeg' })
+      .attach('clip', video, { filename: 'clip.mp4', contentType: 'video/mp4' })
+
+    const created = await send('/api/moments/2031-04-01/images', clip, uploadId)
+    assert.equal(created.status, 201)
+    const image = created.body.image as { fullUrl: string; id: string; version: number; videoUrl: string }
+    assert.equal((await send('/api/moments/2031-04-01/images', clip, uploadId)).status, 200)
+    assert.equal((await send('/api/moments/2031-04-01/images', Buffer.concat([clip, clip]), uploadId)).status, 409)
+
+    const played = await primaryAgent.get(image.videoUrl).buffer(true).parse((response, done) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.on('end', () => done(null, Buffer.concat(chunks)))
+    })
+    assert.equal(played.headers['content-type'], 'video/mp4')
+    assert.ok(clip.equals(played.body as Buffer))
+    assert.equal((await primaryAgent.get(image.fullUrl)).headers['content-type'], 'image/webp')
+    assert.equal((await secondaryAgent.get(image.videoUrl)).status, 404)
+    assert.equal((await request(app).get(image.videoUrl)).status, 401)
+    const [day] = (await primaryAgent.get('/api/journey/days?from=2031-04-01&to=2031-04-30')).body.days
+    assert.equal(day.images[0].videoUrl, image.videoUrl)
+
+    // A photo has no clip, other files are refused, and only moments accept a clip.
+    const photo = await primaryAgent.post('/api/moments/2031-04-01/images').set('Origin', frontendOrigin)
+      .field('clientUploadId', randomUUID()).attach('file', sampleJpeg, { filename: 'image.jpg', contentType: 'image/jpeg' })
+    assert.equal(photo.body.image.videoUrl, null)
+    assert.equal((await primaryAgent.get(`/api/images/${photo.body.image.id}/file?variant=video`)).status, 404)
+    assert.equal((await send('/api/moments/2031-04-01/images', Buffer.from('<html>not a video</html>'))).status, 415)
+    assert.equal((await send('/api/moments/2031-04-01/images', Buffer.concat([clip, Buffer.alloc(MEDIA_MAX_FILE_BYTES)]))).status, 413)
+    assert.equal((await send('/api/journals/2031-04-01/images', clip)).status, 400)
+
+    const stored = `${keyPrefix}/${image.id}/`
+    assert.equal((await storage.listKeys(stored)).length, 3)
+    const removed = await primaryAgent.delete(`/api/images/${image.id}`).set('Origin', frontendOrigin).send({ version: image.version })
+    assert.equal(removed.status, 200)
+    assert.deepEqual(await storage.listKeys(stored), [])
+  })
 })

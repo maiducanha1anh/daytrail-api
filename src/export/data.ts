@@ -21,9 +21,12 @@ export type ExportedImage = {
   isDayCover?: boolean
   kind: MediaOwnerType | ProfileImageRole
   taskId?: string
+  /** Only for a moment that is a short clip; `file` is then its first frame. */
+  video?: string | null
 }
 
-export type ImageSource = { image: ExportedImage; key: string }
+/** One stored file and the field of its image that holds the path inside the archive. */
+export type ImageSource = { field: 'file' | 'video'; image: ExportedImage; key: string }
 
 const text = (id: Types.ObjectId | null) => id?.toString() ?? null
 
@@ -60,23 +63,27 @@ export async function collectUserData(userId: string) {
     return `${stem}-${count}.webp`
   }
 
-  const mediaSources = media.map((asset): ImageSource => {
+  const mediaSources = media.flatMap((asset): ImageSource[] => {
     const date = asset.ownerType === 'task' ? taskDates.get(asset.ownerKey) ?? null : asset.ownerKey
-    return {
-      image: {
-        caption: asset.caption,
-        createdAt: asset.createdAt,
-        date,
-        file: filePath(date ?? 'khac', asset.ownerType),
-        id: asset._id.toString(),
-        kind: asset.ownerType,
-        ...(asset.coverChosenAt ? { isDayCover: true } : {}),
-        ...(asset.ownerType === 'task' ? { taskId: asset.ownerKey } : {}),
-      },
-      key: asset.objectKeyFull,
+    const file = filePath(date ?? 'khac', asset.ownerType)
+    const image: ExportedImage = {
+      caption: asset.caption,
+      createdAt: asset.createdAt,
+      date,
+      file,
+      id: asset._id.toString(),
+      kind: asset.ownerType,
+      ...(asset.coverChosenAt ? { isDayCover: true } : {}),
+      ...(asset.ownerType === 'task' ? { taskId: asset.ownerKey } : {}),
+      ...(asset.video ? { video: file.replace(/webp$/, asset.video.mimeType === 'video/mp4' ? 'mp4' : 'webm') } : {}),
     }
+    return [
+      { field: 'file', image, key: asset.objectKeyFull },
+      ...(asset.video ? [{ field: 'video' as const, image, key: asset.video.objectKey }] : []),
+    ]
   })
   const profileSources = profileImages.map((asset): ImageSource => ({
+    field: 'file',
     image: {
       caption: asset.caption,
       createdAt: asset.createdAt,
@@ -113,7 +120,7 @@ export async function collectUserData(userId: string) {
       coverImageId: text(phase.coverImageId), endDate: phase.endDate, id: phase._id.toString(), introduction: phase.introduction,
       name: phase.name, startDate: phase.startDate, summary: phase.summary,
     })),
-    images: mediaSources.map(({ image }) => image),
+    images: mediaSources.filter(({ field }) => field === 'file').map(({ image }) => image),
     profileImages: profileSources.map(({ image }) => image),
   }
   return { data, sources: [...mediaSources, ...profileSources] }

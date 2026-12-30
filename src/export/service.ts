@@ -50,15 +50,16 @@ export async function writeExport(storage: MediaStorage, { data, sources }: Awai
   const closed = new AbortController()
   output.once('close', () => closed.abort())
   zip.outputStream.pipe(output)
-  for (const { image, key } of sources) {
+  for (const { field, image, key } of sources) {
     if (closed.signal.aborted) return
     const body = await readPhoto(storage, key)
-    if (!body || !image.file) {
-      image.file = null
+    const path = image[field]
+    if (!body || !path) {
+      image[field] = null
       continue
     }
     const stream = Readable.from([body])
-    zip.addReadStream(stream, image.file, { compress: false, mtime: image.createdAt })
+    zip.addReadStream(stream, path, { compress: false, mtime: image.createdAt })
     await once(stream, 'end', { signal: closed.signal }).catch((error: unknown) => {
       if (!closed.signal.aborted) throw error
     })

@@ -19,8 +19,10 @@ export type ProcessedImage = {
   thumbnailWidth: number
 }
 
-export function mediaPayloadHash(input: Buffer, caption: string) {
-  return createHash('sha256').update(input).update('\0').update(caption, 'utf8').digest('hex')
+export function mediaPayloadHash(input: Buffer, caption: string, clip?: Buffer) {
+  const hash = createHash('sha256').update(input).update('\0').update(caption, 'utf8')
+  if (clip) hash.update('\0').update(clip)
+  return hash.digest('hex')
 }
 
 export async function processImage(input: Buffer): Promise<ProcessedImage> {

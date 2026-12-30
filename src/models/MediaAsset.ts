@@ -1,4 +1,5 @@
 import mongoose, { type HydratedDocument, type Model, type Types } from 'mongoose'
+import type { ClipMimeType } from '../media/clip.js'
 
 export const MEDIA_OWNER_TYPES = ['task', 'journal', 'moment'] as const
 export const MEDIA_STATUSES = ['uploading', 'ready', 'deleting', 'cleanup_failed'] as const
@@ -32,6 +33,8 @@ export type MediaAssetRecord = {
   updatedAt: Date
   userId: Types.ObjectId
   version: number
+  /** Moments only: the short clip whose first frame is stored as the photo. */
+  video?: { byteSize: number; mimeType: ClipMimeType; objectKey: string } | null
 }
 
 const mediaAssetSchema = new mongoose.Schema<MediaAssetRecord>({
@@ -52,6 +55,14 @@ const mediaAssetSchema = new mongoose.Schema<MediaAssetRecord>({
   thumbnailHeight: { type: Number, required: true, min: 1 },
   caption: { type: String, default: '', maxlength: 500 },
   coverChosenAt: { type: Date, default: null },
+  video: {
+    type: new mongoose.Schema({
+      byteSize: { type: Number, required: true, min: 1 },
+      mimeType: { type: String, enum: ['video/mp4', 'video/webm'], required: true },
+      objectKey: { type: String, required: true },
+    }, { _id: false }),
+    default: undefined,
+  },
   version: { type: Number, default: 1, required: true, min: 1 },
   status: { type: String, enum: MEDIA_STATUSES, default: 'uploading', required: true },
   cleanupReason: { type: String, default: null },

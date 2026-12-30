@@ -40,6 +40,13 @@ function onlyOwnRows(real: mongo.Db): mongo.Db {
   } as unknown as mongo.Db
 }
 
+function addClip(name: string) {
+  const body = randomBytes(700)
+  const objectKey = `${prefix}/${name}/video.mp4`
+  objects.set(objectKey, { body, contentType: 'video/mp4' })
+  return { ...addPhoto(name), video: { byteSize: 700, mimeType: 'video/mp4', objectKey } }
+}
+
 function addPhoto(name: string, status = 'ready') {
   const body = randomBytes(500)
   const key = `${prefix}/${name}`
@@ -70,7 +77,7 @@ before(async () => {
   ])
   await real('tasks').insertOne({ completed: false, completedAt: null, date: '2026-12-01', name: 'Việc', seriesId: null, userId: owner })
   await real('sessions').insertOne({ expiresAt: new Date(Date.now() + 60_000), tokenHash: randomUUID(), userId: owner })
-  await real('mediaassets').insertMany([addPhoto('2026-12-01'), addPhoto('2026-12-02')])
+  await real('mediaassets').insertMany([addPhoto('2026-12-01'), addClip('2026-12-02')])
 })
 
 after(async () => {
@@ -86,12 +93,12 @@ test('deleted data and photos come back exactly as they were', async () => {
   const original = await ownRows()
   const photos = new Map(objects)
   const result = await createBackup({ database, directory, now: new Date(2026, 11, 2, 12), storage })
-  assert.deepEqual({ ...result, name: '' }, { counts: { journals: 2, mediaassets: 2, tasks: 1 }, downloaded: 4, missing: 0, name: '', photos: 4 })
+  assert.deepEqual({ ...result, name: '' }, { counts: { journals: 2, mediaassets: 2, tasks: 1 }, downloaded: 5, missing: 0, name: '', photos: 5 })
 
   await Promise.all(['journals', 'mediaassets', 'tasks'].map((name) => real(name).deleteMany({ userId: owner })))
   objects.clear()
   const preview = await restoreBackup({ apply: false, database, directory, name: result.name, storage })
-  assert.deepEqual([preview.collections.journals?.restored, preview.photos.restored, objects.size], [2, 4, 0])
+  assert.deepEqual([preview.collections.journals?.restored, preview.photos.restored, objects.size], [2, 5, 0])
   assert.equal((await ownRows()).journals!.length, 0, 'a preview changes nothing')
 
   await restoreBackup({ apply: true, database, directory, name: result.name, storage })
@@ -103,7 +110,7 @@ test('a second backup downloads only new photos', async () => {
   reads = 0
   await real('mediaassets').insertOne(addPhoto('2026-12-03'))
   const result = await createBackup({ database, directory, now: new Date(2026, 11, 3, 12), storage })
-  assert.deepEqual([result.downloaded, result.photos, reads], [2, 6, 2])
+  assert.deepEqual([result.downloaded, result.photos, reads], [2, 7, 2])
 })
 
 test('restoring never overwrites newer data', async () => {

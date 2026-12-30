@@ -44,12 +44,16 @@ async function signUp(name: string) {
   return agent
 }
 
-async function addDay(agent: typeof owner, date: string, words: string) {
+const clip = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42 đoạn quay')])
+
+async function addDay(agent: typeof owner, date: string, words: string, video?: Buffer) {
   assert.equal((await agent.put(`/api/journals/${date}`).set('Origin', frontendOrigin).send({ content: words, version: null })).status, 201)
   assert.equal((await agent.post('/api/tasks').set('Origin', frontendOrigin).send({ date, endTime: '10:00', name: `Việc ${words}`, repeat: 'none', startTime: '09:00' })).status, 201)
   const photo = await sharp({ create: { background: '#78b84d', channels: 3, height: 40, width: 60 } }).jpeg().toBuffer()
-  assert.equal((await agent.post(`/api/moments/${date}/images`).set('Origin', frontendOrigin)
-    .field('clientUploadId', randomUUID()).field('caption', `Ảnh ${words}`).attach('file', photo, { contentType: 'image/jpeg', filename: 'a.jpg' })).status, 201)
+  const moment = agent.post(`/api/moments/${date}/images`).set('Origin', frontendOrigin)
+    .field('clientUploadId', randomUUID()).field('caption', `Ảnh ${words}`).attach('file', photo, { contentType: 'image/jpeg', filename: 'a.jpg' })
+  if (video) moment.attach('clip', video, { contentType: 'video/mp4', filename: 'a.mp4' })
+  assert.equal((await moment).status, 201)
 }
 
 async function createLink(agent: typeof owner) {
@@ -98,7 +102,7 @@ before(async () => {
   owner = await signUp('owner')
   other = await signUp('other')
   await addDay(owner, '2026-12-28', 'của tôi <script>alert(1)</script>')
-  await addDay(owner, '2026-12-29', 'ngày thứ hai')
+  await addDay(owner, '2026-12-29', 'ngày thứ hai', clip)
   await addDay(other, '2026-12-28', 'bí mật người khác')
 })
 
@@ -119,7 +123,7 @@ test('the archive holds all of the owner’s data and nothing from anyone else',
   assert.match(result.headers['content-disposition'] ?? '', /^attachment; filename="daytrail-\d{4}-\d\d-\d\d\.zip"$/)
   assert.equal(result.headers['cache-control'], 'no-store')
   const files = unzip(result.body as Buffer)
-  assert.deepEqual([...files.keys()].sort(), ['anh/2026-12-28/khoanh-khac-1.webp', 'anh/2026-12-29/khoanh-khac-1.webp', 'du-lieu.json', 'mo-file-nay.html'])
+  assert.deepEqual([...files.keys()].sort(), ['anh/2026-12-28/khoanh-khac-1.webp', 'anh/2026-12-29/khoanh-khac-1.mp4', 'anh/2026-12-29/khoanh-khac-1.webp', 'du-lieu.json', 'mo-file-nay.html'])
   assert.equal((await sharp(files.get('anh/2026-12-28/khoanh-khac-1.webp')).metadata()).format, 'webp')
 
   const json = files.get('du-lieu.json')!.toString('utf8')
@@ -129,6 +133,8 @@ test('the archive holds all of the owner’s data and nothing from anyone else',
   assert.equal(data.images.length, 2)
   const page = files.get('mo-file-nay.html')!.toString('utf8')
   assert.ok(page.includes('ngày thứ hai') && page.includes('src="anh/2026-12-28/khoanh-khac-1.webp"'))
+  assert.ok(clip.equals(files.get('anh/2026-12-29/khoanh-khac-1.mp4')!))
+  assert.ok(page.includes('<video controls preload="metadata" src="anh/2026-12-29/khoanh-khac-1.mp4"'))
   assert.ok(!page.includes('<script>'), 'user text is escaped')
   for (const content of [json, page]) assert.ok(!content.includes('bí mật người khác'))
   assert.doesNotMatch(json, /passwordHash|tokenHash|objectKey|daytrail\/test/)
