@@ -237,6 +237,9 @@ Mở `http://localhost:5173`. Giao diện tài khoản, Hôm nay, bốn chế đ
 
 - `GET /api/journey/year/:year` và `GET /api/journey/month/:year/:month` trả tổng quan album gọn, chỉ từ journal và ảnh journal.
 - `GET /api/journey/days` trả ngày theo trang; `GET /api/journey/days/:date` trả nhật ký/ảnh đầy đủ của một ngày; khoảng danh sách tối đa 366 ngày.
+- `GET /api/journey/memories/:date` trả các ngày có nhật ký hoặc ảnh vào đúng ngày này một tháng, sáu tháng và những năm trước.
+- `GET /api/moods?from=&to=` và `PUT /api/moods/:date` (`{ "mood": "great" | "good" | "okay" | "low" | "bad" | null }`) lưu tâm trạng mỗi ngày, tách khỏi nhật ký.
+- `GET /api/search?q=` tìm trong nhật ký và công việc của tài khoản hiện tại; gõ không dấu vẫn tìm được chữ có dấu.
 - `PUT /api/journey/albums/:year/:month` lưu tiêu đề/bìa tháng; `GET /api/journey/covers` trả bộ chọn bìa journal phân trang.
 - `POST/DELETE /api/journey/highlights` chỉ đánh dấu hoặc bỏ đánh dấu journal thuộc tài khoản hiện tại.
 - `GET/POST/PATCH/DELETE /api/journey/phases` quản lý giai đoạn cá nhân; `GET /api/journey/phases/:phaseId/days` phân trang nội dung, kể cả giai đoạn dài hơn 366 ngày. Bìa chỉ tham chiếu ảnh journal trong khoảng; xóa giai đoạn không xóa dữ liệu gốc.

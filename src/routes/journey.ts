@@ -7,6 +7,7 @@ import {
   journeyCoverOptions,
   journeyDay,
   journeyDays,
+  journeyMemories,
   journeyMonth,
   journeyPhaseDays,
   journeyYear,
@@ -63,6 +64,10 @@ export function createJourneyRouter(frontendOrigin: string) {
       validateJourneyYear(request.params.year),
       validateJourneyMonth(request.params.month),
     ))
+  }))
+
+  router.get('/memories/:date', asyncHandler(async (request, response) => {
+    response.json(await journeyMemories(authenticatedUserId(request), validateJourneyDate(request.params.date)))
   }))
 
   router.put('/albums/:year/:month', ...writeSecurity, asyncHandler(async (request, response) => {

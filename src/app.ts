@@ -10,7 +10,9 @@ import { createJournalRouter } from './routes/journals.js'
 import { createJourneyRouter } from './routes/journey.js'
 import { createTaskRouter } from './routes/tasks.js'
 import { createImageRouter, createJournalMediaRouter, createMomentRouter, createTaskMediaRouter } from './routes/media.js'
+import { createMoodRouter } from './routes/moods.js'
 import { createProfileRouter } from './routes/profile.js'
+import { createSearchRouter } from './routes/search.js'
 import type { MediaStorage } from './media/storage.js'
 import { isDatabaseUnavailableError, safeDatabaseFailureCode } from './database/mongoose.js'
 import { createUnavailableEmailSender, type EmailSender } from './email/sender.js'
@@ -68,6 +70,8 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
   app.use('/api/profile', createProfileRouter(mediaOptions))
   app.use('/api/export', createExportRouter({ frontendOrigin, storage: mediaStorage }))
   app.use('/api/journey', createJourneyRouter(frontendOrigin))
+  app.use('/api/moods', createMoodRouter(frontendOrigin))
+  app.use('/api/search', createSearchRouter())
   app.use('/api/tasks', createTaskRouter({ frontendOrigin, mediaStorage }))
   app.use('/api/journals', createJournalRouter({ frontendOrigin, mediaStorage }))
   app.use('/api', (_request, response) => response.status(404).json({

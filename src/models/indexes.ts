@@ -1,3 +1,4 @@
+import { DayMood } from './DayMood.js'
 import { Journal } from './Journal.js'
 import { JourneyAlbum } from './JourneyAlbum.js'
 import { JourneyHighlight } from './JourneyHighlight.js'
@@ -18,6 +19,7 @@ export async function ensureDatabaseIndexes() {
     Task.createIndexes(),
     TaskSeries.createIndexes(),
     Journal.createIndexes(),
+    DayMood.createIndexes(),
     MediaAsset.createIndexes(),
     Profile.createIndexes(),
     ProfileImage.createIndexes(),

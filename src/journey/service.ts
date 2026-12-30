@@ -324,7 +324,16 @@ async function listDaysInRange(userIdValue: Types.ObjectId, from: string, to: st
     MediaAsset.distinct('ownerKey', { userId: userIdValue, ownerType: albumOwners, ownerKey: { $gte: from, $lte: to }, status: 'ready' }),
   ])
   const allDates = [...new Set([...journalDates, ...mediaDates])].sort()
-  const dates = allDates.slice((page - 1) * limit, page * limit)
+  return {
+    days: await loadDayCards(userIdValue, allDates.slice((page - 1) * limit, page * limit)),
+    from,
+    pagination: pagination(page, limit, allDates.length),
+    to,
+  }
+}
+
+/** Cards for these dates, each of which has a journal, photos, or both. */
+async function loadDayCards(userIdValue: Types.ObjectId, dates: string[]) {
   const documents = await Journal.find({ userId: userIdValue, date: { $in: dates } }).sort({ date: 1, _id: 1 })
   const journals: JournalSummary[] = documents.map((journal) => ({
     _id: journal._id,
@@ -341,16 +350,38 @@ async function listDaysInRange(userIdValue: Types.ObjectId, from: string, to: st
     loadImagesForDates(userIdValue, dates),
   ])
   const mediaByDate = new Map(mediaRows.map((row) => [row.date, row]))
+  return albumDays(journals, dates).map((day) => dayCard(
+    day,
+    highlightOf(day, highlights),
+    mediaByDate.get(day.date)?.count ?? 0,
+    imagesByDate.get(day.date) ?? [],
+  ))
+}
+
+/** The same day one and six months ago, and in earlier years. Days that do not exist are left out. */
+function anniversaries(date: string) {
+  const [year = 0, month = 1, day = 1] = date.split('-').map(Number)
+  return [1, 6, ...Array.from({ length: 30 }, (_, index) => (index + 1) * 12)].flatMap((monthsAgo) => {
+    const value = new Date(Date.UTC(year, month - 1 - monthsAgo, day))
+    return value.getUTCDate() === day ? [{ date: value.toISOString().slice(0, 10), monthsAgo }] : []
+  })
+}
+
+export async function journeyMemories(userId: string, date: string) {
+  const userIdValue = ownerId(userId)
+  const candidates = anniversaries(date)
+  const dates = candidates.map((candidate) => candidate.date)
+  const [journalDates, mediaDates] = await Promise.all([
+    // A journal can be empty when it only holds photos.
+    Journal.distinct('date', { userId: userIdValue, date: { $in: dates }, content: /\S/ }),
+    MediaAsset.distinct('ownerKey', { userId: userIdValue, ownerType: albumOwners, ownerKey: { $in: dates }, status: 'ready' }),
+  ])
+  const cards = new Map((await loadDayCards(userIdValue, [...new Set([...journalDates, ...mediaDates])])).map((card) => [card.date, card]))
   return {
-    days: albumDays(journals, dates).map((day) => dayCard(
-      day,
-      highlightOf(day, highlights),
-      mediaByDate.get(day.date)?.count ?? 0,
-      imagesByDate.get(day.date) ?? [],
-    )),
-    from,
-    pagination: pagination(page, limit, allDates.length),
-    to,
+    memories: candidates.flatMap(({ date: day, monthsAgo }) => {
+      const card = cards.get(day)
+      return card ? [{ ...card, monthsAgo }] : []
+    }),
   }
 }
 

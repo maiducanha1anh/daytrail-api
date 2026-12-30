@@ -32,9 +32,13 @@ ul{margin:0;padding:0;list-style:none}li{margin:6px 0;overflow-wrap:anywhere}.no
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:12px}figure{margin:0}img,video{width:100%;border-radius:10px}
 figcaption,.missing{color:#5f665f;font-size:14px}`
 
+const MOOD_LABELS = { great: 'Tuyệt vời', good: 'Vui', okay: 'Bình thường', low: 'Buồn', bad: 'Rất tệ' }
+
 /** A page that opens on any computer without DayTrail or a network connection. */
 export function renderPage(data: ExportedData) {
+  const moods = new Map(data.moods.map(({ date, mood }) => [date, MOOD_LABELS[mood]]))
   const dates = new Set([
+    ...moods.keys(),
     ...data.journals.map((journal) => journal.date),
     ...data.tasks.map((task) => task.date),
     ...data.images.flatMap((image) => image.date ? [image.date] : []),
@@ -47,6 +51,7 @@ export function renderPage(data: ExportedData) {
     const moments = dayImages.filter((image) => image.kind === 'moment')
     const taskImages = dayImages.filter((image) => image.kind === 'task')
     return `<section><h2>${escapeHtml(dateLabel(date))}</h2>${
+      moods.has(date) ? `<p class="muted">Tâm trạng: ${moods.get(date)}</p>` : ''}${
       journal?.content || journalImages.length ? `<h3>Nhật ký</h3>${journal?.content ? `<div class="text">${escapeHtml(journal.content)}</div>` : ''}${gallery(journalImages)}` : ''}${
       moments.length ? `<h3>Khoảnh khắc</h3>${gallery(moments)}` : ''}${
       tasks.length ? `<h3>Công việc</h3><ul>${tasks.map((task) => `<li>${task.completed ? '✓' : '○'} ${task.startTime}–${task.endTime} ${escapeHtml(task.name)}${
