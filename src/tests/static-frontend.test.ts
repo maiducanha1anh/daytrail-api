@@ -38,6 +38,9 @@ describe('production frontend serving', () => {
     const root = await request(app()).get('/').expect(200).expect('Content-Type', /html/)
     assert.match(root.text, /DayTrail production artifact/)
     await request(app()).get('/assets/app.js').expect(200).expect('Content-Type', /javascript/)
+      .expect('Cache-Control', 'public, max-age=31536000, immutable')
+    assert.equal(root.headers['cache-control'], 'public, max-age=0')
+    await request(app()).get('/assets/missing.js').expect(404)
   })
 
   it('returns JSON 404 for an unknown API instead of index.html', async () => {

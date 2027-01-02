@@ -2,6 +2,7 @@ import mongoose, { type HydratedDocument, type Model, type Types } from 'mongoos
 import { TASK_PRIORITIES, TASK_SERIES_FREQUENCIES, type TaskPriority, type TaskSeriesFrequency } from './Task.js'
 
 export type TaskSeriesRecord = {
+  alarm: boolean
   createdAt: Date
   description: string | null
   endDate: string
@@ -28,6 +29,7 @@ const taskSeriesSchema = new mongoose.Schema<TaskSeriesRecord>({
   startTime: { type: String, required: true },
   endTime: { type: String, required: true },
   priority: { type: String, enum: TASK_PRIORITIES, default: 'normal', required: true },
+  alarm: { type: Boolean, default: false, required: true },
   group: { type: String, default: null, maxlength: 80 },
   description: { type: String, default: null, maxlength: 2_000 },
   stoppedFromDate: { type: String, default: null },

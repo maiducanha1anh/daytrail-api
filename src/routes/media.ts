@@ -118,7 +118,7 @@ function mediaErrorHandler(error: unknown, _request: Request, response: Response
     return
   }
   if (error instanceof MediaConflictError) {
-    response.status(409).json({ error: error.message })
+    response.status(409).json({ code: error.code, error: error.message })
     return
   }
   if (error instanceof MediaNotFoundError || error instanceof TaskNotFoundError) {

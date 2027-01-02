@@ -13,6 +13,7 @@ export class TaskInputError extends Error {
 }
 
 export type CreateTaskInput = {
+  alarm: boolean
   date: string
   description: string | null
   endTime: string
@@ -25,6 +26,7 @@ export type CreateTaskInput = {
 }
 
 export type CreateTaskSeriesInput = {
+  alarm: boolean
   date: string
   description: string | null
   endDate: string
@@ -37,7 +39,7 @@ export type CreateTaskSeriesInput = {
   weekdays: number[]
 }
 
-export type UpdateTaskInput = Partial<Pick<CreateTaskInput, 'description' | 'endTime' | 'group' | 'name' | 'note' | 'priority' | 'startTime'>>
+export type UpdateTaskInput = Partial<Pick<CreateTaskInput, 'alarm' | 'description' | 'endTime' | 'group' | 'name' | 'note' | 'priority' | 'startTime'>>
 
 export type TaskListInput = {
   from: string
@@ -86,6 +88,11 @@ function priority(value: unknown) {
     throw new TaskInputError('priority phải là low, normal hoặc high.')
   }
   return value as TaskPriority
+}
+
+function alarm(value: unknown) {
+  if (typeof value !== 'boolean') throw new TaskInputError('alarm phải là true hoặc false.')
+  return value
 }
 
 function repeat(value: unknown) {
@@ -163,11 +170,12 @@ function positiveInteger(value: unknown, field: string, fallback: number, maximu
 
 export function validateCreateTask(value: unknown): CreateTaskInput {
   const body = record(value)
-  rejectUnknownFields(body, ['date', 'name', 'startTime', 'endTime', 'priority', 'group', 'description', 'note', 'repeat'])
+  rejectUnknownFields(body, ['date', 'name', 'startTime', 'endTime', 'alarm', 'priority', 'group', 'description', 'note', 'repeat'])
   const startTime = localTime(body.startTime, 'startTime')
   const endTime = localTime(body.endTime, 'endTime')
   validateTimeOrder(startTime, endTime)
   return {
+    alarm: body.alarm === undefined ? false : alarm(body.alarm),
     date: localDate(body.date),
     description: optionalText(body.description, 'description', TASK_DESCRIPTION_MAX_LENGTH),
     endTime,
@@ -182,7 +190,7 @@ export function validateCreateTask(value: unknown): CreateTaskInput {
 
 export function validateCreateTaskSeries(value: unknown): CreateTaskSeriesInput {
   const body = record(value)
-  rejectUnknownFields(body, ['date', 'name', 'startTime', 'endTime', 'priority', 'group', 'description', 'repeat'])
+  rejectUnknownFields(body, ['date', 'name', 'startTime', 'endTime', 'alarm', 'priority', 'group', 'description', 'repeat'])
   const recurrence = record(body.repeat)
   rejectUnknownFields(recurrence, ['frequency', 'endDate', 'weekdays'])
   const date = localDate(body.date)
@@ -198,6 +206,7 @@ export function validateCreateTaskSeries(value: unknown): CreateTaskSeriesInput 
   const endTime = localTime(body.endTime, 'endTime')
   validateTimeOrder(startTime, endTime)
   return {
+    alarm: body.alarm === undefined ? false : alarm(body.alarm),
     date,
     description: optionalText(body.description, 'description', TASK_DESCRIPTION_MAX_LENGTH),
     endDate,
@@ -213,12 +222,13 @@ export function validateCreateTaskSeries(value: unknown): CreateTaskSeriesInput 
 
 export function validateTaskUpdate(value: unknown): UpdateTaskInput {
   const body = record(value)
-  rejectUnknownFields(body, ['name', 'startTime', 'endTime', 'priority', 'group', 'description', 'note'])
+  rejectUnknownFields(body, ['name', 'startTime', 'endTime', 'alarm', 'priority', 'group', 'description', 'note'])
   if (Object.keys(body).length === 0) throw new TaskInputError('Cần gửi ít nhất một trường để sửa.')
   const output: UpdateTaskInput = {}
   if ('name' in body) output.name = requiredText(body.name, 'name', TASK_NAME_MAX_LENGTH)
   if ('startTime' in body) output.startTime = localTime(body.startTime, 'startTime')
   if ('endTime' in body) output.endTime = localTime(body.endTime, 'endTime')
+  if ('alarm' in body) output.alarm = alarm(body.alarm)
   if ('priority' in body) output.priority = priority(body.priority)
   if ('group' in body) output.group = optionalText(body.group, 'group', TASK_GROUP_MAX_LENGTH)
   if ('description' in body) output.description = optionalText(body.description, 'description', TASK_DESCRIPTION_MAX_LENGTH)

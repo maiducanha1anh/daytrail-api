@@ -1,5 +1,6 @@
 import { Types } from 'mongoose'
 import { DayMood } from '../models/DayMood.js'
+import { DayStickers } from '../models/DayStickers.js'
 import { Journal } from '../models/Journal.js'
 import { JourneyAlbum } from '../models/JourneyAlbum.js'
 import { JourneyHighlight } from '../models/JourneyHighlight.js'
@@ -42,7 +43,7 @@ const FILE_NAMES: Record<ExportedImage['kind'], string> = {
 /** Everything one user has written, without passwords, sessions or storage details. */
 export async function collectUserData(userId: string) {
   const owner = { userId: new Types.ObjectId(userId) }
-  const [user, profile, profileImages, journals, tasks, series, albums, highlights, phases, media, moods] = await Promise.all([
+  const [user, profile, profileImages, journals, tasks, series, albums, highlights, phases, media, moods, stickers] = await Promise.all([
     User.findById(owner.userId).orFail(),
     Profile.findOne(owner),
     ProfileImage.find({ ...owner, attached: true, status: 'ready' }).sort({ createdAt: 1, _id: 1 }),
@@ -54,6 +55,7 @@ export async function collectUserData(userId: string) {
     JourneyPhase.find(owner).sort({ startDate: 1, _id: 1 }),
     MediaAsset.find({ ...owner, status: 'ready' }).sort({ ownerKey: 1, createdAt: 1, _id: 1 }),
     DayMood.find(owner).sort({ date: 1 }),
+    DayStickers.find(owner).sort({ date: 1 }),
   ])
 
   const taskDates = new Map(tasks.map((task) => [task._id.toString(), task.date]))
@@ -107,13 +109,14 @@ export async function collectUserData(userId: string) {
       content: journal.content, createdAt: journal.createdAt, date: journal.date, id: journal._id.toString(), updatedAt: journal.updatedAt,
     })),
     moods: moods.map(({ date, mood }) => ({ date, mood })),
+    stickers: stickers.map(({ date, stickers: names }) => ({ date, stickers: [...names] })),
     tasks: tasks.map((task) => ({
-      completed: task.completed, completedAt: task.completedAt, createdAt: task.createdAt, date: task.date, description: task.description,
+      alarm: task.alarm, completed: task.completed, completedAt: task.completedAt, createdAt: task.createdAt, date: task.date, description: task.description,
       endTime: task.endTime, group: task.group, id: task._id.toString(), name: task.name, note: task.note, originalDate: task.originalDate,
       priority: task.priority, repeat: task.repeat, seriesId: text(task.seriesId), startTime: task.startTime, updatedAt: task.updatedAt,
     })),
     taskSeries: series.map((item) => ({
-      description: item.description, endDate: item.endDate, endTime: item.endTime, frequency: item.frequency, group: item.group,
+      alarm: item.alarm, description: item.description, endDate: item.endDate, endTime: item.endTime, frequency: item.frequency, group: item.group,
       id: item._id.toString(), name: item.name, priority: item.priority, startDate: item.startDate, startTime: item.startTime,
       stoppedFromDate: item.stoppedFromDate, weekdays: [...item.weekdays],
     })),

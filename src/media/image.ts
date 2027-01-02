@@ -6,7 +6,10 @@ export const MEDIA_MAX_FILE_BYTES = 8 * 1024 * 1024
 export const MEDIA_MAX_INPUT_PIXELS = 20_000_000
 export const MEDIA_FULL_MAX_EDGE = 2_560
 export const MEDIA_THUMBNAIL_MAX_EDGE = 480
-export const MEDIA_PROCESSING_TIMEOUT_SECONDS = 10
+// The free server has a tenth of a processor, so the same work takes far longer there.
+export const MEDIA_PROCESSING_TIMEOUT_SECONDS = 30
+// A third of the processor time of the default (4), for files of about the same size.
+const WEBP_EFFORT = 2
 const ACCEPTED_FORMATS = new Set(['jpeg', 'png', 'webp'])
 
 export type ProcessedImage = {
@@ -60,12 +63,12 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
     const [full, thumbnail] = await Promise.all([
       source.clone()
         .resize({ fit: 'inside', height: MEDIA_FULL_MAX_EDGE, width: MEDIA_FULL_MAX_EDGE, withoutEnlargement: true })
-        .webp({ alphaQuality: 90, effort: 4, quality: 88 })
+        .webp({ alphaQuality: 90, effort: WEBP_EFFORT, quality: 88 })
         .timeout({ seconds: MEDIA_PROCESSING_TIMEOUT_SECONDS })
         .toBuffer({ resolveWithObject: true }),
       source.clone()
         .resize({ fit: 'inside', height: MEDIA_THUMBNAIL_MAX_EDGE, width: MEDIA_THUMBNAIL_MAX_EDGE, withoutEnlargement: true })
-        .webp({ alphaQuality: 85, effort: 4, quality: 80 })
+        .webp({ alphaQuality: 85, effort: WEBP_EFFORT, quality: 80 })
         .timeout({ seconds: MEDIA_PROCESSING_TIMEOUT_SECONDS })
         .toBuffer({ resolveWithObject: true }),
     ])

@@ -10,6 +10,7 @@ import { connectDatabase, disconnectDatabase, pingDatabase } from '../database/m
 import { collectUserData } from '../export/data.js'
 import { renderPage } from '../export/page.js'
 import { DayMood } from '../models/DayMood.js'
+import { DayStickers } from '../models/DayStickers.js'
 import { ensureDatabaseIndexes } from '../models/indexes.js'
 import { Journal } from '../models/Journal.js'
 import { Session } from '../models/Session.js'
@@ -63,7 +64,7 @@ before(async () => {
 after(async () => {
   if (mongoose.connection.readyState !== 1) return
   const userId = { $in: Object.values(ids).filter(Boolean).map((id) => new Types.ObjectId(id)) }
-  await Promise.all([DayMood.deleteMany({ userId }), Journal.deleteMany({ userId }), Session.deleteMany({ userId }), Task.deleteMany({ userId })])
+  await Promise.all([DayMood.deleteMany({ userId }), DayStickers.deleteMany({ userId }), Journal.deleteMany({ userId }), Session.deleteMany({ userId }), Task.deleteMany({ userId })])
   await User.deleteMany({ _id: userId })
   await disconnectDatabase()
 })
@@ -90,6 +91,20 @@ describe('DayTrail moods, search and memories', { concurrency: 1 }, () => {
     const { data } = await collectUserData(ids.owner)
     assert.deepEqual(data.moods, [{ date: '2026-03-05', mood: 'great' }])
     assert.match(renderPage(data), /Tâm trạng: Tuyệt vời/)
+  })
+
+  test('stickers of a day keep their order, can be removed, and stay private', async () => {
+    const put = (stickers: unknown, from = origin) => owner.put('/api/stickers/2026-03-07').set('Origin', from).send({ stickers })
+    assert.equal((await request(app).get('/api/stickers?from=2026-03-01&to=2026-03-31')).status, 401)
+    assert.equal((await put(['vui'], 'https://example.invalid')).status, 403)
+    assert.deepEqual((await put(['vui', 'ca-phe', 'vui'])).body, { date: '2026-03-07', stickers: ['vui', 'ca-phe', 'vui'] })
+    const month = '/api/stickers?from=2026-03-01&to=2026-03-31'
+    assert.deepEqual((await owner.get(month)).body, { days: [{ date: '2026-03-07', stickers: ['vui', 'ca-phe', 'vui'] }] })
+    assert.deepEqual((await other.get(month)).body, { days: [] })
+    for (const bad of [undefined, 'vui', [1], ['<b>'], [''], Array.from({ length: 13 }, () => 'vui')]) assert.equal((await put(bad)).status, 400)
+    assert.deepEqual((await collectUserData(ids.owner)).data.stickers, [{ date: '2026-03-07', stickers: ['vui', 'ca-phe', 'vui'] }])
+    assert.equal((await put([])).status, 200)
+    assert.equal(await DayStickers.countDocuments({ userId: ids.owner }), 0)
   })
 
   test('simultaneous first choices keep one mood', async () => {

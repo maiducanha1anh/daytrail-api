@@ -13,7 +13,7 @@ import {
 } from './errors.js'
 import { clipMimeType, type ClipMimeType } from './clip.js'
 import { mediaPayloadHash, processImage, type ProcessedImage } from './image.js'
-import { MediaStorageOperationError, type MediaStorage } from './storage.js'
+import { MediaStorageOperationError, putObjects, type MediaStorage } from './storage.js'
 import { MEDIA_MAX_IMAGES_PER_OWNER, MEDIA_MAX_MOMENTS_PER_DAY, type DeleteMediaInput, type UpdateCaptionInput } from './validation.js'
 
 const ACTIVE_STATUSES = ['uploading', 'ready'] as const
@@ -129,7 +129,7 @@ async function reserveUpload(input: UploadMediaInput, processed: ProcessedImage,
             throw new MediaConflictError('clientUploadId đã được dùng với file hoặc chú thích khác.')
           }
           if (existing.status === 'ready') return { existing, reserved: false }
-          throw new MediaConflictError('Upload với clientUploadId này đang xử lý hoặc đang được dọn. Hãy chờ rồi thử lại.')
+          throw new MediaConflictError('Upload với clientUploadId này đang xử lý hoặc đang được dọn. Hãy chờ rồi thử lại.', 'UPLOAD_IN_PROGRESS')
         }
 
         await verifyOwner(session, userId, input.ownerType, input.ownerKey, input.journalVersion)
@@ -327,9 +327,11 @@ export async function uploadMedia(storage: MediaStorage, input: UploadMediaInput
   }
   const media = reservation.existing
   try {
-    await storage.putObject(media.objectKeyFull, processed.full, 'image/webp')
-    await storage.putObject(media.objectKeyThumbnail, processed.thumbnail, 'image/webp')
-    if (input.clip && media.video) await storage.putObject(media.video.objectKey, input.clip, media.video.mimeType)
+    await putObjects(storage, [
+      { body: processed.full, contentType: 'image/webp', key: media.objectKeyFull },
+      { body: processed.thumbnail, contentType: 'image/webp', key: media.objectKeyThumbnail },
+      ...(input.clip && media.video ? [{ body: input.clip, contentType: media.video.mimeType, key: media.video.objectKey }] : []),
+    ])
   } catch (error: unknown) {
     await queueCleanup(media._id, 'upload_storage_failed').catch(() => undefined)
     const queued = await MediaAsset.findById(media._id)

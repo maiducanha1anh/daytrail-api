@@ -8,6 +8,8 @@ export type TaskRepeat = typeof TASK_REPEAT_VALUES[number]
 export type TaskSeriesFrequency = typeof TASK_SERIES_FREQUENCIES[number]
 
 export type TaskRecord = {
+  /** Rings like an alarm on the phone when the task starts. */
+  alarm: boolean
   completed: boolean
   completedAt: Date | null
   createdAt: Date
@@ -33,6 +35,7 @@ const taskSchema = new mongoose.Schema<TaskRecord>({
   startTime: { type: String, required: true },
   endTime: { type: String, required: true },
   priority: { type: String, enum: TASK_PRIORITIES, default: 'normal', required: true },
+  alarm: { type: Boolean, default: false, required: true },
   group: { type: String, default: null, maxlength: 80 },
   description: { type: String, default: null, maxlength: 2_000 },
   note: { type: String, default: null, maxlength: 5_000 },

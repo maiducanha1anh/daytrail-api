@@ -12,6 +12,9 @@ export class MediaTooLargeError extends Error {
 
 export class MediaConflictError extends Error {
   override name = 'MediaConflictError'
+  constructor(message: string, readonly code?: string) {
+    super(message)
+  }
 }
 
 export class MediaNotFoundError extends Error {

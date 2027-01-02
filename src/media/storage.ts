@@ -24,6 +24,13 @@ export interface R2MediaStorage extends MediaStorage {
   totalBytes(): Promise<number>
 }
 
+/** Stores files together. Waits for all of them, so that after a failure none is still on its way when the rest is removed. */
+export async function putObjects(storage: MediaStorage, objects: { body: Buffer; contentType: string; key: string }[]) {
+  const results = await Promise.allSettled(objects.map(({ body, contentType, key }) => storage.putObject(key, body, contentType)))
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (failure) throw failure.reason
+}
+
 export class MediaStorageOperationError extends Error {
   override name = 'MediaStorageOperationError'
   constructor(readonly safeCode: string) {

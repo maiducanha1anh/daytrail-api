@@ -1,6 +1,6 @@
 import mongoose, { Types, type ClientSession } from 'mongoose'
 import { mediaPayloadHash, processImage, type ProcessedImage } from '../media/image.js'
-import { MediaStorageOperationError, type MediaStorage } from '../media/storage.js'
+import { MediaStorageOperationError, putObjects, type MediaStorage } from '../media/storage.js'
 import { Profile } from '../models/Profile.js'
 import {
   ProfileImage,
@@ -199,8 +199,10 @@ export async function uploadProfileImage(storage: MediaStorage, input: UploadPro
   if (!reservation.reserved) return { created: false, image: publicProfileImage(reservation.image) }
   const image = reservation.image
   try {
-    await storage.putObject(image.objectKeyFull, processed.full, 'image/webp')
-    await storage.putObject(image.objectKeyThumbnail, processed.thumbnail, 'image/webp')
+    await putObjects(storage, [
+      { body: processed.full, contentType: 'image/webp', key: image.objectKeyFull },
+      { body: processed.thumbnail, contentType: 'image/webp', key: image.objectKeyThumbnail },
+    ])
   } catch (error: unknown) {
     await queueProfileImageCleanup(image._id, 'profile_upload_storage_failed').catch(() => undefined)
     const queued = await ProfileImage.findById(image._id)

@@ -19,6 +19,7 @@ export function publicTask(task: TaskDocument) {
     name: task.name,
     startTime: task.startTime,
     endTime: task.endTime,
+    alarm: task.alarm,
     priority: task.priority,
     group: task.group,
     description: task.description,

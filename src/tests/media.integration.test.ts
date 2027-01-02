@@ -467,17 +467,20 @@ describe('DayTrail private media integration', { concurrency: 1 }, () => {
     const first = await uploadJournalImage(primaryAgent, date, samplePng, null)
     assert.equal(first.status, 201)
     const journalBlocker = new BlockingFirstPutStorage(storage)
-    const pendingJournalUpload = uploadMedia(journalBlocker, {
+    const journalUpload = {
       caption: '',
       clientUploadId: randomUUID(),
       file: samplePng,
       journalVersion: 1,
       keyPrefix,
       ownerKey: date,
-      ownerType: 'journal',
+      ownerType: 'journal' as const,
       userId: primaryUserId,
-    })
+    }
+    const pendingJournalUpload = uploadMedia(journalBlocker, journalUpload)
     await journalBlocker.waitUntilStarted()
+    // The app waits and asks again on this code, instead of reporting a refused photo.
+    await assert.rejects(uploadMedia(storage, journalUpload), { code: 'UPLOAD_IN_PROGRESS' })
     const deletedImage = await primaryAgent
       .delete(`/api/images/${first.body.image.id}`)
       .set('Origin', frontendOrigin)

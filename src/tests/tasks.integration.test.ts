@@ -125,6 +125,19 @@ describe('DayTrail task integration', { concurrency: 1 }, () => {
     assert.equal(queryIndex?.key._id, 1)
   })
 
+  test('an alarm is off unless asked for, and can be switched without touching the rest', async () => {
+    const plain = await createTask(primaryAgent)
+    assert.equal(plain.body.task.alarm, false)
+    const loud = await createTask(primaryAgent, { alarm: true })
+    assert.equal(loud.body.task.alarm, true)
+    const path = `/api/tasks/${loud.body.task.id}`
+    const off = await primaryAgent.patch(path).set('Origin', frontendOrigin).send({ alarm: false })
+    assert.equal(off.status, 200)
+    assert.deepEqual({ ...off.body.task, updatedAt: '' }, { ...loud.body.task, alarm: false, updatedAt: '' })
+    assert.equal((await primaryAgent.patch(path).set('Origin', frontendOrigin).send({ alarm: 'yes' })).status, 400)
+    await Task.deleteMany({ _id: { $in: [plain.body.task.id, loud.body.task.id] } })
+  })
+
   test('create uses the session owner, defaults fields, and rejects unsupported/system fields', async () => {
     const created = await createTask(primaryAgent, {
       group: 'Cá nhân',

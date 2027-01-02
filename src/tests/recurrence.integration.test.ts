@@ -132,6 +132,7 @@ describe('DayTrail recurrence integration', { concurrency: 1 }, () => {
     assert.equal(created.status, 201)
     assert.equal(created.body.createdCount, 3)
     assert.equal(created.body.series.frequency, 'daily')
+    assert.equal(created.body.series.alarm, false)
     assert.deepEqual(created.body.series.weekdays, [])
     assert.equal('userId' in created.body.series, false)
     const seriesDetail = await primaryAgent.get(`/api/tasks/series/${created.body.series.id}`)

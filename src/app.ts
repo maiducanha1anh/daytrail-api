@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import cors from 'cors'
 import express from 'express'
 import cookieParser from 'cookie-parser'
@@ -11,6 +12,7 @@ import { createJourneyRouter } from './routes/journey.js'
 import { createTaskRouter } from './routes/tasks.js'
 import { createImageRouter, createJournalMediaRouter, createMomentRouter, createTaskMediaRouter } from './routes/media.js'
 import { createMoodRouter } from './routes/moods.js'
+import { createStickerRouter } from './routes/stickers.js'
 import { createProfileRouter } from './routes/profile.js'
 import { createSearchRouter } from './routes/search.js'
 import type { MediaStorage } from './media/storage.js'
@@ -71,6 +73,7 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
   app.use('/api/export', createExportRouter({ frontendOrigin, storage: mediaStorage }))
   app.use('/api/journey', createJourneyRouter(frontendOrigin))
   app.use('/api/moods', createMoodRouter(frontendOrigin))
+  app.use('/api/stickers', createStickerRouter(frontendOrigin))
   app.use('/api/search', createSearchRouter())
   app.use('/api/tasks', createTaskRouter({ frontendOrigin, mediaStorage }))
   app.use('/api/journals', createJournalRouter({ frontendOrigin, mediaStorage }))
@@ -79,6 +82,8 @@ export function createApp({ authRateLimitMax, authRateLimitWindowMs, cookieSecur
     error: 'API không tồn tại.',
   }))
   if (frontendDistDir) {
+    // These file names change with their content, so a browser never has to ask for them again.
+    app.use('/assets', express.static(join(frontendDistDir, 'assets'), { dotfiles: 'deny', immutable: true, index: false, maxAge: '1y', redirect: false }))
     app.use(express.static(frontendDistDir, {
       dotfiles: 'deny',
       fallthrough: true,
